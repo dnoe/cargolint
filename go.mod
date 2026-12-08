@@ -1,3 +1,3 @@
-module github.com/isomerica/r88lint
+module github.com/dnoe/r88lint
 
 go 1.23

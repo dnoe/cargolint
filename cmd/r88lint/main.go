@@ -11,9 +11,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/isomerica/r88lint/pkg/audit"
-	"github.com/isomerica/r88lint/pkg/baicodes"
-	"github.com/isomerica/r88lint/pkg/redact"
+	"github.com/dnoe/r88lint/pkg/audit"
+	"github.com/dnoe/r88lint/pkg/baicodes"
+	"github.com/dnoe/r88lint/pkg/redact"
 )
 
 const version = "0.1.0"

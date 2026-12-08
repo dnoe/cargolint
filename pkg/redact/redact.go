@@ -10,7 +10,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/isomerica/r88lint/pkg/lexer"
+	"github.com/dnoe/r88lint/pkg/lexer"
 )
 
 const defaultSeed = "r88lint-default-redaction-salt-v1"

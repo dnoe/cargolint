@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/isomerica/r88lint/pkg/audit"
+	"github.com/dnoe/r88lint/pkg/audit"
 )
 
 func TestTortureFixturesAudit(t *testing.T) {

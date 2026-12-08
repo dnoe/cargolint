@@ -5,8 +5,8 @@ import (
 	"io"
 	"strings"
 
-	"github.com/isomerica/r88lint/pkg/baicodes"
-	"github.com/isomerica/r88lint/pkg/lexer"
+	"github.com/dnoe/r88lint/pkg/baicodes"
+	"github.com/dnoe/r88lint/pkg/lexer"
 )
 
 // MT940Balance holds a parsed :60F:/:60M:/:62F:/:62M: balance line.

@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/isomerica/r88lint/pkg/audit"
-	"github.com/isomerica/r88lint/pkg/redact"
+	"github.com/dnoe/r88lint/pkg/audit"
+	"github.com/dnoe/r88lint/pkg/redact"
 )
 
 func TestRedactPreservesChecksumsAndScrubsPII(t *testing.T) {
