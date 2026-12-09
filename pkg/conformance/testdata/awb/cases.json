@@ -1,0 +1,79 @@
+[
+  {
+    "name": "mod7_remainder_0",
+    "input": "176-00000000",
+    "valid": true,
+    "formatted": "176-00000000",
+    "expected_check_digit": "0",
+    "airline_name": "Emirates SkyCargo"
+  },
+  {
+    "name": "mod7_remainder_1",
+    "input": "176-00000011",
+    "valid": true,
+    "formatted": "176-00000011",
+    "expected_check_digit": "1",
+    "airline_name": "Emirates SkyCargo"
+  },
+  {
+    "name": "mod7_remainder_2",
+    "input": "176-00000022",
+    "valid": true,
+    "formatted": "176-00000022",
+    "expected_check_digit": "2",
+    "airline_name": "Emirates SkyCargo"
+  },
+  {
+    "name": "mod7_remainder_3",
+    "input": "176-00000033",
+    "valid": true,
+    "formatted": "176-00000033",
+    "expected_check_digit": "3",
+    "airline_name": "Emirates SkyCargo"
+  },
+  {
+    "name": "mod7_remainder_4",
+    "input": "176-00000044",
+    "valid": true,
+    "formatted": "176-00000044",
+    "expected_check_digit": "4",
+    "airline_name": "Emirates SkyCargo"
+  },
+  {
+    "name": "mod7_remainder_5_unhyphenated",
+    "input": "17612345675",
+    "valid": true,
+    "formatted": "176-12345675",
+    "expected_check_digit": "5",
+    "airline_name": "Emirates SkyCargo"
+  },
+  {
+    "name": "mod7_remainder_6_spaced",
+    "input": "176 00000066",
+    "valid": true,
+    "formatted": "176-00000066",
+    "expected_check_digit": "6",
+    "airline_name": "Emirates SkyCargo"
+  },
+  {
+    "name": "unknown_prefix_valid_check",
+    "input": "998-12345675",
+    "valid": true,
+    "formatted": "998-12345675",
+    "expected_check_digit": "5",
+    "airline_name": ""
+  },
+  {
+    "name": "invalid_check_digit",
+    "input": "176-12345679",
+    "valid": false,
+    "formatted": "176-12345679",
+    "expected_check_digit": "5",
+    "airline_name": "Emirates SkyCargo"
+  },
+  {
+    "name": "malformed_short",
+    "input": "176-123",
+    "expect_error": true
+  }
+]

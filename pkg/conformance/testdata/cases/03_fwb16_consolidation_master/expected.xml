@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Waybill xmlns="iata:waybill:1">
+  <MessageHeaderDocument>
+    <ID>71258503660993fbdb2741820b99687ad062fae50a88b3775439b83245f4b397</ID>
+    <Name>Master Air Waybill</Name>
+    <TypeCode>741</TypeCode>
+  </MessageHeaderDocument>
+  <BusinessHeaderDocument>
+    <ID>176-12345675</ID>
+    <SignatoryCarrierAuthentication>
+      <IssueAuthenticationLocation></IssueAuthenticationLocation>
+    </SignatoryCarrierAuthentication>
+  </BusinessHeaderDocument>
+  <MasterConsignment>
+    <OriginLocation>
+      <ID>DXB</ID>
+    </OriginLocation>
+    <FinalDestinationLocation>
+      <ID>LHR</ID>
+    </FinalDestinationLocation>
+    <TotalPieceQuantity>10</TotalPieceQuantity>
+    <IncludedTareGrossWeightMeasure unitCode="KGM">1250.50</IncludedTareGrossWeightMeasure>
+    <ApplicableOriginCurrencyExchange></ApplicableOriginCurrencyExchange>
+    <HandlingSPHInstructions></HandlingSPHInstructions>
+    <HandlingSSRInstructions></HandlingSSRInstructions>
+    <HandlingOSIInstructions></HandlingOSIInstructions>
+    <IncludedCustomsNote>
+      <CountryID>DE</CountryID>
+      <SubjectCode>SHP</SubjectCode>
+      <ContentCode>T</ContentCode>
+      <Content>DE1234567890123</Content>
+    </IncludedCustomsNote>
+    <ApplicableFreightRateServiceCharge>
+      <LineNumber>1</LineNumber>
+      <PieceQuantity>10</PieceQuantity>
+      <GrossWeightMeasure unitCode="KGM">1250.50</GrossWeightMeasure>
+      <ChargeableWeightMeasure unitCode="KGM">1250.50</ChargeableWeightMeasure>
+      <RateClassCode>Q</RateClassCode>
+      <RateAmount>2.00</RateAmount>
+      <TotalChargeAmount>2501.00</TotalChargeAmount>
+      <ConsolidationDescription>CONSOLIDATION</ConsolidationDescription>
+    </ApplicableFreightRateServiceCharge>
+    <ApplicableTotalRating>
+      <PrepaidWeightChargeAmount>2501.00</PrepaidWeightChargeAmount>
+    </ApplicableTotalRating>
+  </MasterConsignment>
+</Waybill>

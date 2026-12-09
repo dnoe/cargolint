@@ -1,0 +1,44 @@
+{
+  "awb": {
+    "airline_name": "Emirates SkyCargo",
+    "check_digit": "5",
+    "formatted": "176-12345675",
+    "prefix": "176",
+    "serial": "1234567",
+    "valid": true
+  },
+  "fwb": {
+    "destination": "LHR",
+    "gross_weight": {
+      "formatted": "320.50",
+      "unit": "L",
+      "weight_hundredths": 32050
+    },
+    "origin": "JFK",
+    "pieces": 4,
+    "rate_lines": [
+      {
+        "goods_description": "OPTICAL SCANNERS",
+        "gross_weight": {
+          "formatted": "320.50",
+          "unit": "L",
+          "weight_hundredths": 32050
+        },
+        "hs_codes": [
+          "901380"
+        ],
+        "line_number": 1,
+        "pieces": 4
+      }
+    ]
+  },
+  "ics2_audit": {
+    "has_hs6": true,
+    "has_oci": false,
+    "ready": false
+  },
+  "idempotency_hash": "3a5bb40498dffdb6be1cfc325e1c456ab47271046375e9c1e09e4f331b7da17b",
+  "message_type": "FWB",
+  "schema": "cargohook.message/v1",
+  "version": "16"
+}

@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<StatusMessage xmlns="iata:statusmessage:1">
+  <MessageHeaderDocument>
+    <ID>e2ce31310b4030e3b841f06615f4d71b0011b6d7008e12bfe658db8a077bac76</ID>
+    <Name>Freight Status Update</Name>
+    <TypeCode>23</TypeCode>
+  </MessageHeaderDocument>
+  <BusinessHeaderDocument>
+    <ID>176-12345675</ID>
+  </BusinessHeaderDocument>
+  <Consignment>
+    <OriginLocation>
+      <ID>DXB</ID>
+    </OriginLocation>
+    <FinalDestinationLocation>
+      <ID>LHR</ID>
+    </FinalDestinationLocation>
+    <TotalPieceQuantity>10</TotalPieceQuantity>
+    <GrossWeightMeasure unitCode="KGM">1250.50</GrossWeightMeasure>
+  </Consignment>
+  <HandlingOSIInstructions></HandlingOSIInstructions>
+  <StatusEvent>
+    <StatusCode>RCS</StatusCode>
+    <OccurrenceDateTime>09DEC1015</OccurrenceDateTime>
+    <OccurrenceLocation>
+      <ID>DXB</ID>
+    </OccurrenceLocation>
+    <OriginLocation></OriginLocation>
+    <FinalDestinationLocation></FinalDestinationLocation>
+    <PieceQuantity>10</PieceQuantity>
+    <GrossWeightMeasure unitCode="KGM">1250.50</GrossWeightMeasure>
+    <Description>ACME LOGISTICS/INC</Description>
+  </StatusEvent>
+  <StatusEvent>
+    <StatusCode>DEP</StatusCode>
+    <TransportMovementID>EK001</TransportMovementID>
+    <OccurrenceDateTime>09DEC1430</OccurrenceDateTime>
+    <OccurrenceLocation>
+      <ID>DXB</ID>
+    </OccurrenceLocation>
+    <OriginLocation>
+      <ID>DXB</ID>
+    </OriginLocation>
+    <FinalDestinationLocation>
+      <ID>LHR</ID>
+    </FinalDestinationLocation>
+    <PieceQuantity>10</PieceQuantity>
+    <GrossWeightMeasure unitCode="KGM">1250.50</GrossWeightMeasure>
+  </StatusEvent>
+  <StatusEvent>
+    <StatusCode>ARR</StatusCode>
+    <TransportMovementID>EK001</TransportMovementID>
+    <OccurrenceDateTime>09DEC2145</OccurrenceDateTime>
+    <OccurrenceLocation>
+      <ID>LHR</ID>
+    </OccurrenceLocation>
+    <OriginLocation>
+      <ID>DXB</ID>
+    </OriginLocation>
+    <FinalDestinationLocation>
+      <ID>LHR</ID>
+    </FinalDestinationLocation>
+    <PieceQuantity>10</PieceQuantity>
+    <GrossWeightMeasure unitCode="KGM">1250.50</GrossWeightMeasure>
+  </StatusEvent>
+  <StatusEvent>
+    <StatusCode>TFD</StatusCode>
+    <TransportMovementID>LH</TransportMovementID>
+    <OccurrenceDateTime>09DEC2300</OccurrenceDateTime>
+    <OccurrenceLocation>
+      <ID>LHR</ID>
+    </OccurrenceLocation>
+    <OriginLocation></OriginLocation>
+    <FinalDestinationLocation></FinalDestinationLocation>
+    <PieceQuantity>10</PieceQuantity>
+    <GrossWeightMeasure unitCode="KGM">1250.50</GrossWeightMeasure>
+  </StatusEvent>
+  <StatusEvent>
+    <StatusCode>BKD</StatusCode>
+    <TransportMovementID>EK003</TransportMovementID>
+    <OccurrenceDateTime>09</OccurrenceDateTime>
+    <OccurrenceLocation>
+      <ID>DXB</ID>
+    </OccurrenceLocation>
+    <OriginLocation></OriginLocation>
+    <FinalDestinationLocation></FinalDestinationLocation>
+    <PieceQuantity>10</PieceQuantity>
+    <GrossWeightMeasure unitCode="KGM">1250.50</GrossWeightMeasure>
+  </StatusEvent>
+  <StatusEvent>
+    <StatusCode>DIS</StatusCode>
+    <DiscrepancyCode>FDCA</DiscrepancyCode>
+    <TransportMovementID>EK001</TransportMovementID>
+    <OccurrenceDateTime>09DEC2145</OccurrenceDateTime>
+    <OccurrenceLocation>
+      <ID>LHR</ID>
+    </OccurrenceLocation>
+    <OriginLocation></OriginLocation>
+    <FinalDestinationLocation></FinalDestinationLocation>
+    <PieceQuantity>2</PieceQuantity>
+    <GrossWeightMeasure unitCode="KGM">180.00</GrossWeightMeasure>
+  </StatusEvent>
+</StatusMessage>

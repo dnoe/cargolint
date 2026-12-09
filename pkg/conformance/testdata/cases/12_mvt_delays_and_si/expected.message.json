@@ -1,0 +1,31 @@
+{
+  "ics2_audit": {
+    "has_hs6": false,
+    "has_oci": false,
+    "ready": true
+  },
+  "idempotency_hash": "04a3652071791c713ea5f1bc54bcf9bf3121e40d91eb89d55a6d5372a9fc98f4",
+  "message_type": "MVT",
+  "mvt": {
+    "actual_departure": "1430/1445",
+    "day": "09",
+    "delays": [
+      {
+        "code": "21",
+        "description": "Missing/incorrect AWB, manifest, or customs paperwork.",
+        "duration_raw": "0015",
+        "name": "Cargo Documentation"
+      }
+    ],
+    "estimated_arrival": "2105",
+    "flight": "EK001",
+    "next_station": "LHR",
+    "passengers": "12",
+    "registration": "A6EEO",
+    "station": "DXB",
+    "supplementary_info": [
+      "LATE CARGO DOCS"
+    ]
+  },
+  "schema": "cargohook.message/v1"
+}

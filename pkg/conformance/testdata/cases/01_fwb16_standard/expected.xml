@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Waybill xmlns="iata:waybill:1">
+  <MessageHeaderDocument>
+    <ID>0f0097fa0bedb066bfba48b8161417700e31b0620abf9ab1452d3a4602c10b42</ID>
+    <Name>Master Air Waybill</Name>
+    <TypeCode>741</TypeCode>
+  </MessageHeaderDocument>
+  <BusinessHeaderDocument>
+    <ID>176-12345675</ID>
+    <SignatoryCarrierAuthentication>
+      <IssueAuthenticationLocation></IssueAuthenticationLocation>
+    </SignatoryCarrierAuthentication>
+  </BusinessHeaderDocument>
+  <MasterConsignment>
+    <OriginLocation>
+      <ID>DXB</ID>
+    </OriginLocation>
+    <FinalDestinationLocation>
+      <ID>LHR</ID>
+    </FinalDestinationLocation>
+    <TotalPieceQuantity>10</TotalPieceQuantity>
+    <IncludedTareGrossWeightMeasure unitCode="KGM">1250.50</IncludedTareGrossWeightMeasure>
+    <ApplicableOriginCurrencyExchange>
+      <SourceCurrencyCode>EUR</SourceCurrencyCode>
+    </ApplicableOriginCurrencyExchange>
+    <WeightValuationPaymentMode>PP</WeightValuationPaymentMode>
+    <OtherChargesPaymentMode>PP</OtherChargesPaymentMode>
+    <DeclaredValueForCarriage>NVD</DeclaredValueForCarriage>
+    <DeclaredValueForCustoms>NCV</DeclaredValueForCustoms>
+    <ConsignorParty>
+      <Name>ACME EXPORTS GMBH</Name>
+      <PostalStructuredAddress>
+        <StreetName>INDUSTRIESTR 42</StreetName>
+        <CityName>FRANKFURT</CityName>
+        <CountryID>DE</CountryID>
+      </PostalStructuredAddress>
+      <DefinedTradeContact>
+        <DirectTelephoneCommunication></DirectTelephoneCommunication>
+      </DefinedTradeContact>
+    </ConsignorParty>
+    <ConsigneeParty>
+      <Name>THAMES IMPORTS LTD</Name>
+      <PostalStructuredAddress>
+        <StreetName>14 DOCKLANDS RD</StreetName>
+        <CityName>LONDON</CityName>
+        <CountryID>GB</CountryID>
+      </PostalStructuredAddress>
+      <DefinedTradeContact>
+        <DirectTelephoneCommunication></DirectTelephoneCommunication>
+      </DefinedTradeContact>
+    </ConsigneeParty>
+    <FreightForwarderParty>
+      <CargoAgentID>20471230012</CargoAgentID>
+      <Name>GLOBAL FORWARDING FRA</Name>
+      <PostalStructuredAddress>
+        <StreetName>FRANKFURT</StreetName>
+      </PostalStructuredAddress>
+      <DefinedTradeContact>
+        <DirectTelephoneCommunication></DirectTelephoneCommunication>
+      </DefinedTradeContact>
+    </FreightForwarderParty>
+    <SpecifiedLogisticsTransportMovement>
+      <ID>EK001</ID>
+      <UsedLogisticsTransportMeans>
+        <Name>EK</Name>
+      </UsedLogisticsTransportMeans>
+      <DepartureEvent>
+        <ScheduledOccurrenceDateTime>09</ScheduledOccurrenceDateTime>
+        <OccurrenceDepartureLocation></OccurrenceDepartureLocation>
+      </DepartureEvent>
+      <ArrivalEvent>
+        <OccurrenceArrivalLocation></OccurrenceArrivalLocation>
+      </ArrivalEvent>
+    </SpecifiedLogisticsTransportMovement>
+    <HandlingSPHInstructions>
+      <DescriptionCode>EAW</DescriptionCode>
+      <DescriptionCode>SPX</DescriptionCode>
+    </HandlingSPHInstructions>
+    <HandlingSSRInstructions></HandlingSSRInstructions>
+    <HandlingOSIInstructions></HandlingOSIInstructions>
+    <IncludedCustomsNote>
+      <CountryID>DE</CountryID>
+      <SubjectCode>SHP</SubjectCode>
+      <ContentCode>T</ContentCode>
+      <Content>DE1234567890123</Content>
+    </IncludedCustomsNote>
+    <ApplicableFreightRateServiceCharge>
+      <LineNumber>1</LineNumber>
+      <PieceQuantity>10</PieceQuantity>
+      <GrossWeightMeasure unitCode="KGM">1250.50</GrossWeightMeasure>
+      <ChargeableWeightMeasure unitCode="KGM">1250.50</ChargeableWeightMeasure>
+      <RateClassCode>Q</RateClassCode>
+      <RateAmount currencyID="EUR">2.00</RateAmount>
+      <TotalChargeAmount currencyID="EUR">2501.00</TotalChargeAmount>
+      <GoodsDescription>COTTON KNIT T-SHIRTS</GoodsDescription>
+      <HarmonizedTariffCode>610910</HarmonizedTariffCode>
+      <TransportLogisticsPackage>
+        <ItemQuantity>10</ItemQuantity>
+        <LinearSpatialDimension unitCode="CMT">
+          <LengthMeasure>100</LengthMeasure>
+          <WidthMeasure>80</WidthMeasure>
+          <HeightMeasure>60</HeightMeasure>
+        </LinearSpatialDimension>
+      </TransportLogisticsPackage>
+    </ApplicableFreightRateServiceCharge>
+    <ApplicableTotalRating>
+      <PrepaidWeightChargeAmount currencyID="EUR">2501.00</PrepaidWeightChargeAmount>
+    </ApplicableTotalRating>
+  </MasterConsignment>
+</Waybill>

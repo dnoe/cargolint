@@ -1,0 +1,19 @@
+{
+  "ics2_audit": {
+    "has_hs6": false,
+    "has_oci": false,
+    "ready": true
+  },
+  "idempotency_hash": "cf32eb8683af684a6f6087729f363153f42704babbf044a030e32aeb44138f04",
+  "ldm": {
+    "flight": "EK001/09",
+    "lines": [
+      "EK001/09.A6EEO.DXB",
+      "-LHR.12/0/1/0.T1200.PAX/0",
+      "SI PRIORITY MAIL"
+    ],
+    "registration": "A6EEO"
+  },
+  "message_type": "LDM",
+  "schema": "cargohook.message/v1"
+}

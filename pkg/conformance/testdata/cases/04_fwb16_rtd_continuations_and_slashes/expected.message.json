@@ -1,0 +1,93 @@
+{
+  "awb": {
+    "airline_name": "Emirates SkyCargo",
+    "check_digit": "5",
+    "formatted": "176-12345675",
+    "prefix": "176",
+    "serial": "1234567",
+    "valid": true
+  },
+  "fwb": {
+    "charges": [
+      {
+        "mode": "PPD",
+        "weight_charge": {
+          "amount_minor": 250100,
+          "formatted": "2501.00"
+        }
+      }
+    ],
+    "destination": "LHR",
+    "gross_weight": {
+      "formatted": "1250.50",
+      "unit": "K",
+      "weight_hundredths": 125050
+    },
+    "oci": [
+      {
+        "control_code": "T",
+        "control_name": "Trader ID / EORI",
+        "country_code": "DE",
+        "identifier": "DE1234567890123",
+        "info_code": "SHP"
+      }
+    ],
+    "origin": "DXB",
+    "pieces": 10,
+    "rate_lines": [
+      {
+        "chargeable_weight": {
+          "formatted": "1250.50",
+          "unit": "K",
+          "weight_hundredths": 125050
+        },
+        "dimensions": [
+          {
+            "height": 60,
+            "height_cm": 60,
+            "length": 100,
+            "length_cm": 100,
+            "pieces": 10,
+            "unit": "CMT",
+            "weight": {
+              "formatted": "120.00",
+              "unit": "K",
+              "weight_hundredths": 12000
+            },
+            "width": 80,
+            "width_cm": 80
+          }
+        ],
+        "goods_description": "INDUSTRIAL VALVES",
+        "gross_weight": {
+          "formatted": "1250.50",
+          "unit": "K",
+          "weight_hundredths": 125050
+        },
+        "hs_codes": [
+          "848180"
+        ],
+        "line_number": 1,
+        "pieces": 10,
+        "rate_class": "Q",
+        "rate_per_unit": {
+          "amount_minor": 200,
+          "formatted": "2.00"
+        },
+        "total_charge": {
+          "amount_minor": 250100,
+          "formatted": "2501.00"
+        }
+      }
+    ]
+  },
+  "ics2_audit": {
+    "has_hs6": true,
+    "has_oci": true,
+    "ready": true
+  },
+  "idempotency_hash": "fb899f1a8661a4d911a36a26d4d5c1b289e019c021fd69b83b2101e0a986c08d",
+  "message_type": "FWB",
+  "schema": "cargohook.message/v1",
+  "version": "16"
+}

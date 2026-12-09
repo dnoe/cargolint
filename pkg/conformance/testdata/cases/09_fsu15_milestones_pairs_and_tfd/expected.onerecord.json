@@ -1,0 +1,117 @@
+{
+  "@context": {
+    "cargo": "https://onerecord.iata.org/ns/cargo#"
+  },
+  "@graph": [
+    {
+      "@id": "urn:cargohook:event:176-12345675:RCS:1",
+      "@type": "cargo:LogisticsEvent",
+      "cargo:discrepancy": "",
+      "cargo:eventCode": "RCS",
+      "cargo:eventName": "Received from Shipper",
+      "cargo:eventTime": "09DEC1015",
+      "cargo:grossWeight": {
+        "@type": "cargo:Value",
+        "cargo:numericalValue": 1250.50,
+        "cargo:unit": "KGM"
+      },
+      "cargo:locationCode": "DXB",
+      "cargo:pieceCount": 10,
+      "cargo:waybillNumber": "176-12345675"
+    },
+    {
+      "@id": "urn:cargohook:event:176-12345675:DEP:2",
+      "@type": "cargo:LogisticsEvent",
+      "cargo:discrepancy": "",
+      "cargo:eventCode": "DEP",
+      "cargo:eventName": "Departed",
+      "cargo:eventTime": "09DEC1430",
+      "cargo:grossWeight": {
+        "@type": "cargo:Value",
+        "cargo:numericalValue": 1250.50,
+        "cargo:unit": "KGM"
+      },
+      "cargo:locationCode": "DXB",
+      "cargo:pieceCount": 10,
+      "cargo:transportId": "EK001",
+      "cargo:waybillNumber": "176-12345675"
+    },
+    {
+      "@id": "urn:cargohook:event:176-12345675:ARR:3",
+      "@type": "cargo:LogisticsEvent",
+      "cargo:discrepancy": "",
+      "cargo:eventCode": "ARR",
+      "cargo:eventName": "Arrived",
+      "cargo:eventTime": "09DEC2145",
+      "cargo:grossWeight": {
+        "@type": "cargo:Value",
+        "cargo:numericalValue": 1250.50,
+        "cargo:unit": "KGM"
+      },
+      "cargo:locationCode": "LHR",
+      "cargo:pieceCount": 10,
+      "cargo:transportId": "EK001",
+      "cargo:waybillNumber": "176-12345675"
+    },
+    {
+      "@id": "urn:cargohook:event:176-12345675:TFD:4",
+      "@type": "cargo:LogisticsEvent",
+      "cargo:discrepancy": "",
+      "cargo:eventCode": "TFD",
+      "cargo:eventName": "Transferred",
+      "cargo:eventTime": "09DEC2300",
+      "cargo:grossWeight": {
+        "@type": "cargo:Value",
+        "cargo:numericalValue": 1250.50,
+        "cargo:unit": "KGM"
+      },
+      "cargo:locationCode": "LHR",
+      "cargo:pieceCount": 10,
+      "cargo:transportId": "LH",
+      "cargo:waybillNumber": "176-12345675"
+    },
+    {
+      "@id": "urn:cargohook:event:176-12345675:BKD:5",
+      "@type": "cargo:LogisticsEvent",
+      "cargo:discrepancy": "",
+      "cargo:eventCode": "BKD",
+      "cargo:eventName": "Booked",
+      "cargo:eventTime": "09",
+      "cargo:grossWeight": {
+        "@type": "cargo:Value",
+        "cargo:numericalValue": 1250.50,
+        "cargo:unit": "KGM"
+      },
+      "cargo:locationCode": "DXB",
+      "cargo:pieceCount": 10,
+      "cargo:transportId": "EK003",
+      "cargo:waybillNumber": "176-12345675"
+    },
+    {
+      "@id": "urn:cargohook:event:176-12345675:DIS:6",
+      "@type": "cargo:LogisticsEvent",
+      "cargo:discrepancy": "FDCA",
+      "cargo:eventCode": "DIS",
+      "cargo:eventName": "Discrepancy",
+      "cargo:eventTime": "09DEC2145",
+      "cargo:grossWeight": {
+        "@type": "cargo:Value",
+        "cargo:numericalValue": 180.00,
+        "cargo:unit": "KGM"
+      },
+      "cargo:locationCode": "LHR",
+      "cargo:pieceCount": 2,
+      "cargo:transportId": "EK001",
+      "cargo:waybillNumber": "176-12345675"
+    }
+  ],
+  "cargo:destinationCode": "LHR",
+  "cargo:idempotencyHash": "e2ce31310b4030e3b841f06615f4d71b0011b6d7008e12bfe658db8a077bac76",
+  "cargo:originCode": "DXB",
+  "cargo:totalGrossWeight": {
+    "@type": "cargo:Value",
+    "cargo:numericalValue": 1250.50,
+    "cargo:unit": "KGM"
+  },
+  "cargo:totalPieceCount": 10
+}

@@ -1,0 +1,144 @@
+{
+  "awb": {
+    "airline_name": "Emirates SkyCargo",
+    "check_digit": "5",
+    "formatted": "176-12345675",
+    "prefix": "176",
+    "serial": "1234567",
+    "valid": true
+  },
+  "fwb": {
+    "agent": {
+      "address": "FRANKFURT",
+      "iata_code": "20471230012",
+      "name": "GLOBAL FORWARDING FRA",
+      "raw_lines": [
+        "GLOBAL FORWARDING FRA",
+        "FRANKFURT"
+      ]
+    },
+    "charges": [
+      {
+        "mode": "COL",
+        "other_due_agent": {
+          "amount_minor": 500,
+          "currency": "USD",
+          "formatted": "5.00"
+        },
+        "other_due_carrier": {
+          "amount_minor": 2500,
+          "currency": "USD",
+          "formatted": "25.00"
+        },
+        "tax_charge": {
+          "amount_minor": 1000,
+          "currency": "USD",
+          "formatted": "10.00"
+        },
+        "total_charge": {
+          "amount_minor": 105600,
+          "currency": "USD",
+          "formatted": "1056.00"
+        },
+        "valuation_charge": {
+          "amount_minor": 1500,
+          "currency": "USD",
+          "formatted": "15.00"
+        },
+        "weight_charge": {
+          "amount_minor": 100100,
+          "currency": "USD",
+          "formatted": "1001.00"
+        }
+      }
+    ],
+    "currency": "USD",
+    "declared_value_carriage": "NVD",
+    "declared_value_customs": "NCV",
+    "destination": "LHR",
+    "flights": [
+      {
+        "carrier": "EK",
+        "day": "10",
+        "number": "002"
+      }
+    ],
+    "gross_weight": {
+      "formatted": "250.25",
+      "unit": "L",
+      "weight_hundredths": 25025
+    },
+    "issuer_date": "09DEC26",
+    "issuer_place": "DXB",
+    "notify": {
+      "address": "88 HARBOR RD",
+      "city": "LONDON",
+      "country": "GB",
+      "name": "NOTIFY BROKER LTD",
+      "raw_lines": [
+        "NOTIFY BROKER LTD",
+        "88 HARBOR RD",
+        "LONDON/GB"
+      ]
+    },
+    "oci": [
+      {
+        "control_code": "T",
+        "control_name": "Trader ID / EORI",
+        "country_code": "DE",
+        "identifier": "DE1234567890123",
+        "info_code": "SHP"
+      }
+    ],
+    "origin": "DXB",
+    "osi": [
+      "URGENT CLEANROOM DELIVERY"
+    ],
+    "payment_other_charges": "CC",
+    "payment_weight_valuation": "CC",
+    "pieces": 2,
+    "rate_lines": [
+      {
+        "chargeable_weight": {
+          "formatted": "250.25",
+          "unit": "K",
+          "weight_hundredths": 25025
+        },
+        "goods_description": "PRECISION OPTICS",
+        "gross_weight": {
+          "formatted": "250.25",
+          "unit": "L",
+          "weight_hundredths": 25025
+        },
+        "hs_codes": [
+          "900190"
+        ],
+        "line_number": 1,
+        "pieces": 2,
+        "rate_class": "Q",
+        "rate_per_unit": {
+          "amount_minor": 400,
+          "currency": "USD",
+          "formatted": "4.00"
+        },
+        "total_charge": {
+          "amount_minor": 100100,
+          "currency": "USD",
+          "formatted": "1001.00"
+        }
+      }
+    ],
+    "ssr": [
+      "KEEP DRY"
+    ]
+  },
+  "ics2_audit": {
+    "has_hs6": true,
+    "has_oci": true,
+    "ready": true
+  },
+  "idempotency_hash": "b0ed3d9bb5000c4d0fae1f1fb2f8558ce18fde4074bd2b534ddc474b617b698e",
+  "message_type": "FWB",
+  "schema": "cargohook.message/v1",
+  "version": "17"
+}

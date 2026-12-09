@@ -1,0 +1,77 @@
+{
+  "awb": {
+    "airline_name": "Emirates SkyCargo",
+    "check_digit": "5",
+    "formatted": "176-12345675",
+    "prefix": "176",
+    "serial": "1234567",
+    "valid": true
+  },
+  "ffm": {
+    "consignments": [
+      {
+        "awb": {
+          "airline_name": "Emirates SkyCargo",
+          "check_digit": "5",
+          "formatted": "176-12345675",
+          "prefix": "176",
+          "serial": "1234567",
+          "valid": true
+        },
+        "destination": "LHR",
+        "nature_of_goods": "COTTON T-SHIRTS",
+        "origin": "DXB",
+        "pieces": 10,
+        "special_handling_codes": [
+          "EAW",
+          "SPX"
+        ],
+        "uld": "AKE12345EK",
+        "weight": {
+          "formatted": "1250.50",
+          "unit": "K",
+          "weight_hundredths": 125050
+        }
+      },
+      {
+        "awb": {
+          "airline_name": "Emirates SkyCargo",
+          "check_digit": "3",
+          "formatted": "176-76543213",
+          "prefix": "176",
+          "serial": "7654321",
+          "valid": true
+        },
+        "destination": "LHR",
+        "nature_of_goods": "OPTICAL SENSORS",
+        "origin": "DXB",
+        "pieces": 4,
+        "special_handling_codes": [
+          "EAW"
+        ],
+        "uld": "AKE12345EK",
+        "weight": {
+          "formatted": "420.00",
+          "unit": "K",
+          "weight_hundredths": 42000
+        }
+      }
+    ],
+    "date": "09DEC",
+    "flight": "EK001",
+    "loading_station": "DXB",
+    "sequence_number": "1",
+    "ulds": [
+      "AKE12345EK"
+    ]
+  },
+  "ics2_audit": {
+    "has_hs6": false,
+    "has_oci": false,
+    "ready": true
+  },
+  "idempotency_hash": "a150f5c782296ce4e6123404461d9919c864db13ce5f7e25b1987a5e76190c34",
+  "message_type": "FFM",
+  "schema": "cargohook.message/v1",
+  "version": "8"
+}

@@ -1,0 +1,17 @@
+{
+  "awb": {
+    "airline_name": "Emirates SkyCargo",
+    "check_digit": "5",
+    "formatted": "176-12345675",
+    "prefix": "176",
+    "serial": "1234567",
+    "valid": true
+  },
+  "diagnostics": null,
+  "ics2_ready": true,
+  "line_count": 4,
+  "max_line_len": 45,
+  "message_type": "FFR",
+  "ok": true,
+  "version": "8"
+}

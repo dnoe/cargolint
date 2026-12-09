@@ -1,0 +1,26 @@
+{
+  "awb": {
+    "airline_name": "Emirates SkyCargo",
+    "check_digit": "5",
+    "formatted": "176-12345675",
+    "prefix": "176",
+    "serial": "1234567",
+    "valid": true
+  },
+  "charge_reconciled": true,
+  "diagnostics": [
+    {
+      "code": "WARN_ICS2_CONSOLIDATION_REQUIRES_FHL",
+      "hint": "Transmit child FHL/4 or FHL/5 house manifests carrying plain-language goods descriptions and HTS codes.",
+      "message": "consolidated Master FWB (\"CONSOLIDATION\") requires associated FHL house manifests with item-level goods descriptions and 6-digit HS codes for EU ICS2",
+      "severity": "warning"
+    }
+  ],
+  "ics2_ready": false,
+  "line_count": 6,
+  "max_line_len": 45,
+  "message_type": "FWB",
+  "ok": true,
+  "version": "16",
+  "weight_reconciled": true
+}

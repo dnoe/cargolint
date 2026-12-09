@@ -374,7 +374,7 @@ func TestCLIMCPAllToolsAndErrors(t *testing.T) {
 	defer srv.Close()
 
 	t.Setenv("CARGOHOOK_ENDPOINT", srv.URL)
-	t.Setenv("CARGOHOOK_API_KEY", "ch_live_mcp")
+	t.Setenv("CARGOHOOK_API_KEY", "ch_test_mcp")
 
 	reqs := []string{
 		``,
@@ -416,7 +416,7 @@ func TestCLIMCPAllToolsAndErrors(t *testing.T) {
 		t.Fatalf("unexpected MCP tool outputs:\n%s\n%s\n%s\n%s", lines[3], lines[8], lines[14], lines[16])
 	}
 
-	// NIT-424: JSON-RPC 2.0 invalid requests (-32600), null id, notifications/*, and batch arrays
+	// JSON-RPC 2.0 invalid requests (-32600), null id, notifications/*, and batch arrays
 	edgeReqs := []string{
 		`{}`,
 		`{"jsonrpc":"1.0","id":99,"method":"ping"}`,

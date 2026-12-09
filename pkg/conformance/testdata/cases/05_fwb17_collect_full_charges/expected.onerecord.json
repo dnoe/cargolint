@@ -1,0 +1,47 @@
+{
+  "@context": {
+    "cargo": "https://onerecord.iata.org/ns/cargo#"
+  },
+  "@graph": [
+    {
+      "@id": "urn:cargohook:waybill:176-12345675",
+      "@type": "cargo:Waybill",
+      "cargo:arrivalLocation": {
+        "@type": "cargo:Location",
+        "cargo:code": "LHR"
+      },
+      "cargo:containedPieces": [
+        {
+          "@id": "urn:cargohook:waybill:176-12345675:piece:1",
+          "@type": "cargo:Piece",
+          "cargo:goodsDescription": "PRECISION OPTICS",
+          "cargo:grossWeight": {
+            "@type": "cargo:Value",
+            "cargo:numericalValue": 250.25,
+            "cargo:unit": "LBR"
+          },
+          "cargo:hsCodes": [
+            "900190"
+          ],
+          "cargo:pieceCount": 2
+        }
+      ],
+      "cargo:currencyCode": "USD",
+      "cargo:originLocation": {
+        "@type": "cargo:Location",
+        "cargo:code": "DXB"
+      },
+      "cargo:totalGrossWeight": {
+        "@type": "cargo:Value",
+        "cargo:numericalValue": 250.25,
+        "cargo:unit": "LBR"
+      },
+      "cargo:totalPieceCount": 2,
+      "cargo:waybillNumber": "176-12345675",
+      "cargo:waybillPrefix": "176",
+      "cargo:waybillSerial": "12345675",
+      "cargo:waybillType": "Master"
+    }
+  ],
+  "cargo:idempotencyHash": "b0ed3d9bb5000c4d0fae1f1fb2f8558ce18fde4074bd2b534ddc474b617b698e"
+}

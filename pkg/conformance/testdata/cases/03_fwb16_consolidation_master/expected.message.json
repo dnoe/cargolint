@@ -1,0 +1,81 @@
+{
+  "awb": {
+    "airline_name": "Emirates SkyCargo",
+    "check_digit": "5",
+    "formatted": "176-12345675",
+    "prefix": "176",
+    "serial": "1234567",
+    "valid": true
+  },
+  "fwb": {
+    "charges": [
+      {
+        "mode": "PPD",
+        "weight_charge": {
+          "amount_minor": 250100,
+          "formatted": "2501.00"
+        }
+      }
+    ],
+    "destination": "LHR",
+    "gross_weight": {
+      "formatted": "1250.50",
+      "unit": "K",
+      "weight_hundredths": 125050
+    },
+    "oci": [
+      {
+        "control_code": "T",
+        "control_name": "Trader ID / EORI",
+        "country_code": "DE",
+        "identifier": "DE1234567890123",
+        "info_code": "SHP"
+      }
+    ],
+    "origin": "DXB",
+    "pieces": 10,
+    "rate_lines": [
+      {
+        "chargeable_weight": {
+          "formatted": "1250.50",
+          "unit": "K",
+          "weight_hundredths": 125050
+        },
+        "gross_weight": {
+          "formatted": "1250.50",
+          "unit": "K",
+          "weight_hundredths": 125050
+        },
+        "line_number": 1,
+        "nature_of_goods": "CONSOLIDATION",
+        "pieces": 10,
+        "rate_class": "Q",
+        "rate_per_unit": {
+          "amount_minor": 200,
+          "formatted": "2.00"
+        },
+        "total_charge": {
+          "amount_minor": 250100,
+          "formatted": "2501.00"
+        }
+      }
+    ]
+  },
+  "ics2_audit": {
+    "diagnostics": [
+      {
+        "code": "WARN_ICS2_CONSOLIDATION_REQUIRES_FHL",
+        "hint": "Transmit child FHL/4 or FHL/5 house manifests carrying plain-language goods descriptions and HTS codes.",
+        "message": "consolidated Master FWB (\"CONSOLIDATION\") requires associated FHL house manifests with item-level goods descriptions and 6-digit HS codes for EU ICS2",
+        "severity": "warning"
+      }
+    ],
+    "has_hs6": false,
+    "has_oci": true,
+    "ready": false
+  },
+  "idempotency_hash": "71258503660993fbdb2741820b99687ad062fae50a88b3775439b83245f4b397",
+  "message_type": "FWB",
+  "schema": "cargohook.message/v1",
+  "version": "16"
+}

@@ -1,0 +1,61 @@
+{
+  "@context": {
+    "cargo": "https://onerecord.iata.org/ns/cargo#"
+  },
+  "@graph": [
+    {
+      "@id": "urn:cargohook:house:176-12345675:HAWB998811:1",
+      "@type": "cargo:Waybill",
+      "cargo:arrivalLocation": {
+        "@type": "cargo:Location",
+        "cargo:code": "LHR"
+      },
+      "cargo:consignee": {
+        "@type": "cargo:Organization",
+        "cargo:city": "LONDON",
+        "cargo:countryCode": "GB",
+        "cargo:name": "LONDON LABS LTD",
+        "cargo:street": "22 FLEET ST"
+      },
+      "cargo:goodsDescription": "OPTICAL SCANNER OPTICAL LASER SCANNERS",
+      "cargo:hsCodes": [
+        "901380"
+      ],
+      "cargo:masterWaybill": "176-12345675",
+      "cargo:originLocation": {
+        "@type": "cargo:Location",
+        "cargo:code": "DXB"
+      },
+      "cargo:shipper": {
+        "@type": "cargo:Organization",
+        "cargo:city": "MUNICH",
+        "cargo:countryCode": "DE",
+        "cargo:name": "OPTICS GMBH",
+        "cargo:street": "RINGSTR 9"
+      },
+      "cargo:slac": 240,
+      "cargo:specialHandlingCodes": [
+        "EAW",
+        "SPX"
+      ],
+      "cargo:totalGrossWeight": {
+        "@type": "cargo:Value",
+        "cargo:numericalValue": 1250.50,
+        "cargo:unit": "KGM"
+      },
+      "cargo:totalPieceCount": 10,
+      "cargo:waybillNumber": "HAWB998811",
+      "cargo:waybillPrefix": "176",
+      "cargo:waybillType": "House"
+    }
+  ],
+  "cargo:idempotencyHash": "026a0f2b72f0e1bdd09306158831d2c27cf1cbe25f7961169c6208ad3508a779",
+  "cargo:masterDestination": "LHR",
+  "cargo:masterGrossWeight": {
+    "@type": "cargo:Value",
+    "cargo:numericalValue": 1250.50,
+    "cargo:unit": "KGM"
+  },
+  "cargo:masterOrigin": "DXB",
+  "cargo:masterPieceCount": 10
+}

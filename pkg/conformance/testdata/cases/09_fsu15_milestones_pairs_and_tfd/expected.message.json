@@ -1,0 +1,115 @@
+{
+  "awb": {
+    "airline_name": "Emirates SkyCargo",
+    "check_digit": "5",
+    "formatted": "176-12345675",
+    "prefix": "176",
+    "serial": "1234567",
+    "valid": true
+  },
+  "fsu": {
+    "destination": "LHR",
+    "events": [
+      {
+        "details": "ACME LOGISTICS/INC",
+        "pieces": 10,
+        "station": "DXB",
+        "status_code": "RCS",
+        "status_name": "Received from Shipper",
+        "timestamp_raw": "09DEC1015",
+        "weight": {
+          "formatted": "1250.50",
+          "unit": "K",
+          "weight_hundredths": 125050
+        }
+      },
+      {
+        "destination": "LHR",
+        "flight": "EK001",
+        "origin": "DXB",
+        "pieces": 10,
+        "station": "DXB",
+        "status_code": "DEP",
+        "status_name": "Departed",
+        "timestamp_raw": "09DEC1430",
+        "weight": {
+          "formatted": "1250.50",
+          "unit": "K",
+          "weight_hundredths": 125050
+        }
+      },
+      {
+        "destination": "LHR",
+        "flight": "EK001",
+        "origin": "DXB",
+        "pieces": 10,
+        "station": "LHR",
+        "status_code": "ARR",
+        "status_name": "Arrived",
+        "timestamp_raw": "09DEC2145",
+        "weight": {
+          "formatted": "1250.50",
+          "unit": "K",
+          "weight_hundredths": 125050
+        }
+      },
+      {
+        "flight": "LH",
+        "pieces": 10,
+        "station": "LHR",
+        "status_code": "TFD",
+        "status_name": "Transferred",
+        "timestamp_raw": "09DEC2300",
+        "weight": {
+          "formatted": "1250.50",
+          "unit": "K",
+          "weight_hundredths": 125050
+        }
+      },
+      {
+        "flight": "EK003",
+        "pieces": 10,
+        "station": "DXB",
+        "status_code": "BKD",
+        "status_name": "Booked",
+        "timestamp_raw": "09",
+        "weight": {
+          "formatted": "1250.50",
+          "unit": "K",
+          "weight_hundredths": 125050
+        }
+      },
+      {
+        "discrepancy_code": "FDCA",
+        "discrepancy_name": "Found Cargo",
+        "flight": "EK001",
+        "pieces": 2,
+        "station": "LHR",
+        "status_code": "DIS",
+        "status_name": "Discrepancy",
+        "timestamp_raw": "09DEC2145",
+        "weight": {
+          "formatted": "180.00",
+          "unit": "K",
+          "weight_hundredths": 18000
+        }
+      }
+    ],
+    "origin": "DXB",
+    "pieces": 10,
+    "weight": {
+      "formatted": "1250.50",
+      "unit": "K",
+      "weight_hundredths": 125050
+    }
+  },
+  "ics2_audit": {
+    "has_hs6": false,
+    "has_oci": false,
+    "ready": true
+  },
+  "idempotency_hash": "e2ce31310b4030e3b841f06615f4d71b0011b6d7008e12bfe658db8a077bac76",
+  "message_type": "FSU",
+  "schema": "cargohook.message/v1",
+  "version": "15"
+}

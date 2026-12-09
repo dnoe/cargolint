@@ -1,0 +1,38 @@
+{
+  "awb": {
+    "airline_name": "Emirates SkyCargo",
+    "check_digit": "5",
+    "formatted": "176-12345675",
+    "prefix": "176",
+    "serial": "1234567",
+    "valid": true
+  },
+  "ffr": {
+    "booking_ref": "BK-99412",
+    "destination": "LHR",
+    "flights": [
+      {
+        "carrier": "EK",
+        "day": "09",
+        "number": "001"
+      }
+    ],
+    "nature_of_goods": "OPTICAL HARDWARE",
+    "origin": "DXB",
+    "pieces": 5,
+    "weight": {
+      "formatted": "320.00",
+      "unit": "L",
+      "weight_hundredths": 32000
+    }
+  },
+  "ics2_audit": {
+    "has_hs6": false,
+    "has_oci": false,
+    "ready": true
+  },
+  "idempotency_hash": "43f5f97b1c99b1dafc0baca086c1ed053e4f79fbbaae80a4d196431ab861d448",
+  "message_type": "FFR",
+  "schema": "cargohook.message/v1",
+  "version": "8"
+}

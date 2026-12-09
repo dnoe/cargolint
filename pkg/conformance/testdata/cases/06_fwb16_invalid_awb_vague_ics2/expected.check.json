@@ -1,0 +1,52 @@
+{
+  "awb": {
+    "airline_name": "Emirates SkyCargo",
+    "check_digit": "9",
+    "formatted": "176-12345679",
+    "prefix": "176",
+    "serial": "1234567",
+    "valid": false
+  },
+  "charge_reconciled": false,
+  "diagnostics": [
+    {
+      "code": "ERR_AWB_CHECK_DIGIT",
+      "hint": "Verify 7-digit serial; check digit must equal serial mod 7.",
+      "message": "AWB 176-12345679 failed Modulo-7 check digit (expected 5, got 9)",
+      "severity": "error"
+    },
+    {
+      "code": "ERR_WEIGHT_MISMATCH",
+      "message": "header pieces/weight (T2 K100.00) does not match RTD sum (P2 K120.00)",
+      "severity": "error"
+    },
+    {
+      "code": "ERR_CHARGE_MISMATCH",
+      "message": "PPD/COL weight charge (400.00) does not match RTD line total (360.00)",
+      "severity": "error"
+    },
+    {
+      "code": "WARN_ICS2_MISSING_OCI",
+      "message": "no OCI customs/security control segment found (EORI, RA, KC, or SPX recommended for EU ICS2)",
+      "severity": "warning"
+    },
+    {
+      "code": "WARN_ICS2_MISSING_HS6",
+      "message": "no 6-digit+ Harmonized System code (/NH/ or HTS/) found; EU ICS2 Release 3 requires HS-6 for commercial goods",
+      "severity": "warning"
+    },
+    {
+      "code": "ERR_ICS2_VAGUE_GOODS",
+      "hint": "Provide specific plain-language description (e.g. 'COTTON KNIT T-SHIRTS' instead of 'APPAREL').",
+      "message": "goods description \"GENERAL CARGO AS PER INVOICE\" is rejected as vague by EU ICS2 stop-word rules",
+      "severity": "error"
+    }
+  ],
+  "ics2_ready": false,
+  "line_count": 5,
+  "max_line_len": 41,
+  "message_type": "FWB",
+  "ok": false,
+  "version": "16",
+  "weight_reconciled": false
+}

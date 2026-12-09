@@ -1,0 +1,46 @@
+{
+  "@context": {
+    "cargo": "https://onerecord.iata.org/ns/cargo#"
+  },
+  "@graph": [
+    {
+      "@id": "urn:cargohook:waybill:176-12345675",
+      "@type": "cargo:Waybill",
+      "cargo:arrivalLocation": {
+        "@type": "cargo:Location",
+        "cargo:code": "LHR"
+      },
+      "cargo:containedPieces": [
+        {
+          "@id": "urn:cargohook:waybill:176-12345675:piece:1",
+          "@type": "cargo:Piece",
+          "cargo:goodsDescription": "OPTICAL SCANNERS",
+          "cargo:grossWeight": {
+            "@type": "cargo:Value",
+            "cargo:numericalValue": 320.50,
+            "cargo:unit": "LBR"
+          },
+          "cargo:hsCodes": [
+            "901380"
+          ],
+          "cargo:pieceCount": 4
+        }
+      ],
+      "cargo:originLocation": {
+        "@type": "cargo:Location",
+        "cargo:code": "JFK"
+      },
+      "cargo:totalGrossWeight": {
+        "@type": "cargo:Value",
+        "cargo:numericalValue": 320.50,
+        "cargo:unit": "LBR"
+      },
+      "cargo:totalPieceCount": 4,
+      "cargo:waybillNumber": "176-12345675",
+      "cargo:waybillPrefix": "176",
+      "cargo:waybillSerial": "12345675",
+      "cargo:waybillType": "Master"
+    }
+  ],
+  "cargo:idempotencyHash": "3a5bb40498dffdb6be1cfc325e1c456ab47271046375e9c1e09e4f331b7da17b"
+}

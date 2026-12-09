@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Waybill xmlns="iata:waybill:1">
+  <MessageHeaderDocument>
+    <ID>b0ed3d9bb5000c4d0fae1f1fb2f8558ce18fde4074bd2b534ddc474b617b698e</ID>
+    <Name>Master Air Waybill</Name>
+    <TypeCode>741</TypeCode>
+  </MessageHeaderDocument>
+  <BusinessHeaderDocument>
+    <ID>176-12345675</ID>
+    <SignatoryCarrierAuthentication>
+      <ActualDateTime>09DEC26</ActualDateTime>
+      <IssueAuthenticationLocation>
+        <Name>DXB</Name>
+      </IssueAuthenticationLocation>
+    </SignatoryCarrierAuthentication>
+  </BusinessHeaderDocument>
+  <MasterConsignment>
+    <OriginLocation>
+      <ID>DXB</ID>
+    </OriginLocation>
+    <FinalDestinationLocation>
+      <ID>LHR</ID>
+    </FinalDestinationLocation>
+    <TotalPieceQuantity>2</TotalPieceQuantity>
+    <IncludedTareGrossWeightMeasure unitCode="LBR">250.25</IncludedTareGrossWeightMeasure>
+    <ApplicableOriginCurrencyExchange>
+      <SourceCurrencyCode>USD</SourceCurrencyCode>
+    </ApplicableOriginCurrencyExchange>
+    <WeightValuationPaymentMode>CC</WeightValuationPaymentMode>
+    <OtherChargesPaymentMode>CC</OtherChargesPaymentMode>
+    <DeclaredValueForCarriage>NVD</DeclaredValueForCarriage>
+    <DeclaredValueForCustoms>NCV</DeclaredValueForCustoms>
+    <AssociatedParty>
+      <Name>NOTIFY BROKER LTD</Name>
+      <PostalStructuredAddress>
+        <StreetName>88 HARBOR RD</StreetName>
+        <CityName>LONDON</CityName>
+        <CountryID>GB</CountryID>
+      </PostalStructuredAddress>
+      <DefinedTradeContact>
+        <DirectTelephoneCommunication></DirectTelephoneCommunication>
+      </DefinedTradeContact>
+    </AssociatedParty>
+    <FreightForwarderParty>
+      <CargoAgentID>20471230012</CargoAgentID>
+      <Name>GLOBAL FORWARDING FRA</Name>
+      <PostalStructuredAddress>
+        <StreetName>FRANKFURT</StreetName>
+      </PostalStructuredAddress>
+      <DefinedTradeContact>
+        <DirectTelephoneCommunication></DirectTelephoneCommunication>
+      </DefinedTradeContact>
+    </FreightForwarderParty>
+    <SpecifiedLogisticsTransportMovement>
+      <ID>EK002</ID>
+      <UsedLogisticsTransportMeans>
+        <Name>EK</Name>
+      </UsedLogisticsTransportMeans>
+      <DepartureEvent>
+        <ScheduledOccurrenceDateTime>10</ScheduledOccurrenceDateTime>
+        <OccurrenceDepartureLocation></OccurrenceDepartureLocation>
+      </DepartureEvent>
+      <ArrivalEvent>
+        <OccurrenceArrivalLocation></OccurrenceArrivalLocation>
+      </ArrivalEvent>
+    </SpecifiedLogisticsTransportMovement>
+    <HandlingSPHInstructions></HandlingSPHInstructions>
+    <HandlingSSRInstructions>
+      <Description>KEEP DRY</Description>
+    </HandlingSSRInstructions>
+    <HandlingOSIInstructions>
+      <Description>URGENT CLEANROOM DELIVERY</Description>
+    </HandlingOSIInstructions>
+    <IncludedCustomsNote>
+      <CountryID>DE</CountryID>
+      <SubjectCode>SHP</SubjectCode>
+      <ContentCode>T</ContentCode>
+      <Content>DE1234567890123</Content>
+    </IncludedCustomsNote>
+    <ApplicableFreightRateServiceCharge>
+      <LineNumber>1</LineNumber>
+      <PieceQuantity>2</PieceQuantity>
+      <GrossWeightMeasure unitCode="LBR">250.25</GrossWeightMeasure>
+      <ChargeableWeightMeasure unitCode="KGM">250.25</ChargeableWeightMeasure>
+      <RateClassCode>Q</RateClassCode>
+      <RateAmount currencyID="USD">4.00</RateAmount>
+      <TotalChargeAmount currencyID="USD">1001.00</TotalChargeAmount>
+      <GoodsDescription>PRECISION OPTICS</GoodsDescription>
+      <HarmonizedTariffCode>900190</HarmonizedTariffCode>
+    </ApplicableFreightRateServiceCharge>
+    <ApplicableTotalRating>
+      <CollectWeightChargeAmount currencyID="USD">1001.00</CollectWeightChargeAmount>
+      <CollectValuationChargeAmount currencyID="USD">15.00</CollectValuationChargeAmount>
+      <CollectTaxTotalAmount currencyID="USD">10.00</CollectTaxTotalAmount>
+      <CollectAgentTotalDuePayableAmount currencyID="USD">5.00</CollectAgentTotalDuePayableAmount>
+      <CollectCarrierTotalDuePayableAmount currencyID="USD">25.00</CollectCarrierTotalDuePayableAmount>
+      <CollectGrandTotalAmount currencyID="USD">1056.00</CollectGrandTotalAmount>
+    </ApplicableTotalRating>
+  </MasterConsignment>
+</Waybill>

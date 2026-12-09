@@ -1,0 +1,100 @@
+{
+  "awb": {
+    "airline_name": "Emirates SkyCargo",
+    "check_digit": "5",
+    "formatted": "176-12345675",
+    "prefix": "176",
+    "serial": "1234567",
+    "valid": true
+  },
+  "envelope": {
+    "origin": "FRAFXLH",
+    "origin_timestamp": "091230",
+    "priority": "QK",
+    "recipients": [
+      "FRAFXLH",
+      "LHRFMBW",
+      "DXBFMEKX",
+      "SINFSQXX",
+      "HKGFMCX"
+    ]
+  },
+  "fwb": {
+    "charges": [
+      {
+        "mode": "PPD",
+        "weight_charge": {
+          "amount_minor": 64100,
+          "formatted": "641.00"
+        }
+      }
+    ],
+    "destination": "LHR",
+    "gross_weight": {
+      "formatted": "320.50",
+      "unit": "L",
+      "weight_hundredths": 32050
+    },
+    "oci": [
+      {
+        "control_code": "T",
+        "control_name": "Trader ID / EORI",
+        "country_code": "DE",
+        "identifier": "DE1234567890123",
+        "info_code": "SHP"
+      }
+    ],
+    "origin": "DXB",
+    "pieces": 4,
+    "rate_lines": [
+      {
+        "chargeable_weight": {
+          "formatted": "320.50",
+          "unit": "K",
+          "weight_hundredths": 32050
+        },
+        "dimensions": [
+          {
+            "height": 36,
+            "height_cm": 91,
+            "length": 48,
+            "length_cm": 122,
+            "pieces": 4,
+            "unit": "INH",
+            "width": 40,
+            "width_cm": 102
+          }
+        ],
+        "goods_description": "OPTICAL SEMICONDUCTOR WAFER STEPPERS",
+        "gross_weight": {
+          "formatted": "320.50",
+          "unit": "L",
+          "weight_hundredths": 32050
+        },
+        "hs_codes": [
+          "901380"
+        ],
+        "line_number": 1,
+        "pieces": 4,
+        "rate_class": "Q",
+        "rate_per_unit": {
+          "amount_minor": 200,
+          "formatted": "2.00"
+        },
+        "total_charge": {
+          "amount_minor": 64100,
+          "formatted": "641.00"
+        }
+      }
+    ]
+  },
+  "ics2_audit": {
+    "has_hs6": true,
+    "has_oci": true,
+    "ready": true
+  },
+  "idempotency_hash": "3fe0bd53d5ccf05a391ace0434da36c55f6d63543350061244b0b22e04598d82",
+  "message_type": "FWB",
+  "schema": "cargohook.message/v1",
+  "version": "16"
+}

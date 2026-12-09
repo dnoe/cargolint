@@ -1,0 +1,160 @@
+{
+  "awb": {
+    "airline_name": "Emirates SkyCargo",
+    "check_digit": "5",
+    "formatted": "176-12345675",
+    "prefix": "176",
+    "serial": "1234567",
+    "valid": true
+  },
+  "envelope": {
+    "origin": "FRAFXLH",
+    "origin_timestamp": "091230",
+    "priority": "QK",
+    "recipients": [
+      "DXBFZEK"
+    ]
+  },
+  "fwb": {
+    "agent": {
+      "address": "FRANKFURT",
+      "iata_code": "20471230012",
+      "name": "GLOBAL FORWARDING FRA",
+      "raw_lines": [
+        "GLOBAL FORWARDING FRA",
+        "FRANKFURT"
+      ]
+    },
+    "charges": [
+      {
+        "mode": "PPD",
+        "weight_charge": {
+          "amount_minor": 250100,
+          "currency": "EUR",
+          "formatted": "2501.00"
+        }
+      }
+    ],
+    "consignee": {
+      "address": "14 DOCKLANDS RD",
+      "city": "LONDON",
+      "country": "GB",
+      "name": "THAMES IMPORTS LTD",
+      "raw_lines": [
+        "THAMES IMPORTS LTD",
+        "14 DOCKLANDS RD",
+        "LONDON/GB"
+      ]
+    },
+    "currency": "EUR",
+    "declared_value_carriage": "NVD",
+    "declared_value_customs": "NCV",
+    "destination": "LHR",
+    "flights": [
+      {
+        "carrier": "EK",
+        "day": "09",
+        "number": "001"
+      }
+    ],
+    "gross_weight": {
+      "formatted": "1250.50",
+      "unit": "K",
+      "weight_hundredths": 125050
+    },
+    "oci": [
+      {
+        "control_code": "T",
+        "control_name": "Trader ID / EORI",
+        "country_code": "DE",
+        "identifier": "DE1234567890123",
+        "info_code": "SHP"
+      }
+    ],
+    "origin": "DXB",
+    "payment_other_charges": "PP",
+    "payment_weight_valuation": "PP",
+    "pieces": 10,
+    "rate_lines": [
+      {
+        "chargeable_weight": {
+          "formatted": "1250.50",
+          "unit": "K",
+          "weight_hundredths": 125050
+        },
+        "dimensions": [
+          {
+            "height": 60,
+            "height_cm": 60,
+            "length": 100,
+            "length_cm": 100,
+            "pieces": 10,
+            "unit": "CMT",
+            "width": 80,
+            "width_cm": 80
+          }
+        ],
+        "goods_description": "COTTON KNIT T-SHIRTS",
+        "gross_weight": {
+          "formatted": "1250.50",
+          "unit": "K",
+          "weight_hundredths": 125050
+        },
+        "hs_codes": [
+          "610910"
+        ],
+        "line_number": 1,
+        "pieces": 10,
+        "rate_class": "Q",
+        "rate_per_unit": {
+          "amount_minor": 200,
+          "currency": "EUR",
+          "formatted": "2.00"
+        },
+        "total_charge": {
+          "amount_minor": 250100,
+          "currency": "EUR",
+          "formatted": "2501.00"
+        }
+      }
+    ],
+    "shipper": {
+      "address": "INDUSTRIESTR 42",
+      "city": "FRANKFURT",
+      "country": "DE",
+      "name": "ACME EXPORTS GMBH",
+      "raw_lines": [
+        "ACME EXPORTS GMBH",
+        "INDUSTRIESTR 42",
+        "FRANKFURT/DE"
+      ]
+    },
+    "special_handling_codes": [
+      "EAW",
+      "SPX"
+    ],
+    "special_handling_details": [
+      {
+        "category": "SHC",
+        "code": "EAW",
+        "description": "Electronic Air Waybill (no paper AWB accompanying freight).",
+        "name": "e-AWB"
+      },
+      {
+        "category": "SHC",
+        "code": "SPX",
+        "description": "Screened and cleared for Passenger & All-Cargo aircraft.",
+        "name": "Secure for Passenger"
+      }
+    ]
+  },
+  "ics2_audit": {
+    "has_hs6": true,
+    "has_oci": true,
+    "ready": true
+  },
+  "idempotency_hash": "0f0097fa0bedb066bfba48b8161417700e31b0620abf9ab1452d3a4602c10b42",
+  "message_type": "FWB",
+  "schema": "cargohook.message/v1",
+  "version": "16"
+}

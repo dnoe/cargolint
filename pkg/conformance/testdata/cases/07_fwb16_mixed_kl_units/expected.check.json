@@ -1,0 +1,26 @@
+{
+  "awb": {
+    "airline_name": "Emirates SkyCargo",
+    "check_digit": "5",
+    "formatted": "176-12345675",
+    "prefix": "176",
+    "serial": "1234567",
+    "valid": true
+  },
+  "charge_reconciled": true,
+  "diagnostics": [
+    {
+      "code": "ERR_WEIGHT_UNIT_MISMATCH",
+      "hint": "Use consistent weight units (K for kilograms or L for pounds) across AWB header and RTD rate lines.",
+      "message": "header weight unit (K) does not match RTD rate-line weight unit (L)",
+      "severity": "error"
+    }
+  ],
+  "ics2_ready": true,
+  "line_count": 7,
+  "max_line_len": 42,
+  "message_type": "FWB",
+  "ok": false,
+  "version": "16",
+  "weight_reconciled": false
+}

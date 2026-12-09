@@ -554,7 +554,7 @@ func TestExplainAndAllDictionaryInvariants(t *testing.T) {
 }
 
 func TestProtocolAuditRegressionsCIMP(t *testing.T) {
-	// NIT-421: RTD continuations (/ND/K120.0/... and /NG/VALVES/P100/T500) must not corrupt weight/charge sums,
+	// RTD continuations (/ND/K120.0/... and /NG/VALVES/P100/T500) must not corrupt weight/charge sums,
 	// and mixed K vs L units must emit ERR_WEIGHT_UNIT_MISMATCH.
 	fwbRTDCont := strings.Join([]string{
 		"FWB/16",
@@ -594,7 +594,7 @@ func TestProtocolAuditRegressionsCIMP(t *testing.T) {
 		t.Fatalf("missing ERR_WEIGHT_UNIT_MISMATCH in %+v", repMixed.Diagnostics)
 	}
 
-	// NIT-422: Multi-line SITA/ARINC Type B recipient blocks (7-8 char), ZCZC/NNNN framing, .ORIGIN CSN/double-sig,
+	// Multi-line SITA/ARINC Type B recipient blocks (7-8 char), ZCZC/NNNN framing, .ORIGIN CSN/double-sig,
 	// and segment-aware Format(wrap69=true) preserving /NG/ tags and Type B recipient lines.
 	sitaFramed := strings.Join([]string{
 		"ZCZC ABC0123 091230",
@@ -653,7 +653,7 @@ func TestProtocolAuditRegressionsCIMP(t *testing.T) {
 		t.Fatalf("expected 2 ZCZC-split messages, got %d", len(split))
 	}
 
-	// NIT-423: EU ICS2 qualified stop-phrases vs Master FWB consolidation warning, plus unhyphenated AWB/HAWB/CVD/OSI Redact().
+	// EU ICS2 qualified stop-phrases vs Master FWB consolidation warning, plus unhyphenated AWB/HAWB/CVD/OSI Redact().
 	consolFWB := strings.Join([]string{
 		"FWB/16",
 		"17612345675DXBLHR/T10K1250.50",

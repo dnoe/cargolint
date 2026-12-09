@@ -1,0 +1,65 @@
+{
+  "@context": {
+    "cargo": "https://onerecord.iata.org/ns/cargo#"
+  },
+  "@graph": [
+    {
+      "@id": "urn:cargohook:waybill:176-12345675",
+      "@type": "cargo:Waybill",
+      "cargo:arrivalLocation": {
+        "@type": "cargo:Location",
+        "cargo:code": "LHR"
+      },
+      "cargo:consignee": {
+        "@type": "cargo:Organization",
+        "cargo:city": "LONDON",
+        "cargo:countryCode": "GB",
+        "cargo:name": "THAMES IMPORTS LTD",
+        "cargo:street": "14 DOCKLANDS RD"
+      },
+      "cargo:containedPieces": [
+        {
+          "@id": "urn:cargohook:waybill:176-12345675:piece:1",
+          "@type": "cargo:Piece",
+          "cargo:goodsDescription": "COTTON KNIT T-SHIRTS",
+          "cargo:grossWeight": {
+            "@type": "cargo:Value",
+            "cargo:numericalValue": 1250.50,
+            "cargo:unit": "KGM"
+          },
+          "cargo:hsCodes": [
+            "610910"
+          ],
+          "cargo:pieceCount": 10
+        }
+      ],
+      "cargo:currencyCode": "EUR",
+      "cargo:originLocation": {
+        "@type": "cargo:Location",
+        "cargo:code": "DXB"
+      },
+      "cargo:shipper": {
+        "@type": "cargo:Organization",
+        "cargo:city": "FRANKFURT",
+        "cargo:countryCode": "DE",
+        "cargo:name": "ACME EXPORTS GMBH",
+        "cargo:street": "INDUSTRIESTR 42"
+      },
+      "cargo:specialHandlingCodes": [
+        "EAW",
+        "SPX"
+      ],
+      "cargo:totalGrossWeight": {
+        "@type": "cargo:Value",
+        "cargo:numericalValue": 1250.50,
+        "cargo:unit": "KGM"
+      },
+      "cargo:totalPieceCount": 10,
+      "cargo:waybillNumber": "176-12345675",
+      "cargo:waybillPrefix": "176",
+      "cargo:waybillSerial": "12345675",
+      "cargo:waybillType": "Master"
+    }
+  ],
+  "cargo:idempotencyHash": "0f0097fa0bedb066bfba48b8161417700e31b0620abf9ab1452d3a4602c10b42"
+}

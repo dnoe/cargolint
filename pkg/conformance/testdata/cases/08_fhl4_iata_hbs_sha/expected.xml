@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<HouseManifest xmlns="iata:housemanifest:1">
+  <MessageHeaderDocument>
+    <ID>026a0f2b72f0e1bdd09306158831d2c27cf1cbe25f7961169c6208ad3508a779</ID>
+    <Name>House Waybill Manifest</Name>
+    <TypeCode>703</TypeCode>
+  </MessageHeaderDocument>
+  <BusinessHeaderDocument>
+    <ID>176-12345675</ID>
+  </BusinessHeaderDocument>
+  <MasterConsignment>
+    <OriginLocation>
+      <ID>DXB</ID>
+    </OriginLocation>
+    <FinalDestinationLocation>
+      <ID>LHR</ID>
+    </FinalDestinationLocation>
+    <TotalPieceQuantity>10</TotalPieceQuantity>
+    <IncludedTareGrossWeightMeasure unitCode="KGM">1250.50</IncludedTareGrossWeightMeasure>
+    <IncludedHouseConsignment>
+      <ID>HAWB998811</ID>
+      <OriginLocation>
+        <ID>DXB</ID>
+      </OriginLocation>
+      <FinalDestinationLocation>
+        <ID>LHR</ID>
+      </FinalDestinationLocation>
+      <TotalPieceQuantity>10</TotalPieceQuantity>
+      <PackageQuantity>240</PackageQuantity>
+      <GrossWeightMeasure unitCode="KGM">1250.50</GrossWeightMeasure>
+      <SummaryDescription>OPTICAL SCANNER OPTICAL LASER SCANNERS</SummaryDescription>
+      <HarmonizedTariffCode>901380</HarmonizedTariffCode>
+      <HandlingSPHInstructions>
+        <DescriptionCode>EAW</DescriptionCode>
+        <DescriptionCode>SPX</DescriptionCode>
+      </HandlingSPHInstructions>
+      <ConsignorParty>
+        <Name>OPTICS GMBH</Name>
+        <PostalStructuredAddress>
+          <StreetName>RINGSTR 9</StreetName>
+          <CityName>MUNICH</CityName>
+          <CountryID>DE</CountryID>
+        </PostalStructuredAddress>
+        <DefinedTradeContact>
+          <DirectTelephoneCommunication></DirectTelephoneCommunication>
+        </DefinedTradeContact>
+      </ConsignorParty>
+      <ConsigneeParty>
+        <Name>LONDON LABS LTD</Name>
+        <PostalStructuredAddress>
+          <StreetName>22 FLEET ST</StreetName>
+          <CityName>LONDON</CityName>
+          <CountryID>GB</CountryID>
+        </PostalStructuredAddress>
+        <DefinedTradeContact>
+          <DirectTelephoneCommunication></DirectTelephoneCommunication>
+        </DefinedTradeContact>
+      </ConsigneeParty>
+      <IncludedCustomsNote>
+        <CountryID>DE</CountryID>
+        <SubjectCode>SHP</SubjectCode>
+        <ContentCode>T</ContentCode>
+        <Content>DE99887766</Content>
+      </IncludedCustomsNote>
+    </IncludedHouseConsignment>
+  </MasterConsignment>
+</HouseManifest>

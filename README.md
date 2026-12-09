@@ -46,6 +46,24 @@ go test -fuzz=FuzzRedact -fuzztime=10s ./pkg/cimp
 go test -bench=. ./pkg/cimp
 ```
 
+## Protocol Conformance Suite (E2E & Golden Tests)
+
+`pkg/conformance` embeds golden IATA Cargo-IMP (`FWB/16`, `FWB/17`, `FHL/4`, `FSU/15`, `FFM/8`, `FFR/8`, `MVT`, `LDM`), SITA/ARINC Type B multi-line spools, namespace-prefixed Cargo-XML (`<rsm:Waybill>`), and IATA ONE Record JSON-LD fixtures (`pkg/conformance/testdata/`):
+
+```sh
+# 1. Offline golden conformance (runs automatically with go test ./..., zero network calls)
+go run github.com/dnoe/cargolint/cmd/cargoconform@latest -offline
+
+# 2. Public zero-auth E2E verification against live production (no API key required)
+go run github.com/dnoe/cargolint/cmd/cargoconform@latest -url https://cargohook.dev
+# or via go test:
+CARGOHOOK_E2E_URL=https://cargohook.dev go test -v -run TestLiveConformance ./pkg/conformance
+
+# 3. Full authenticated API E2E verification (with a Sandbox or live key, or against a staging/local instance)
+CARGOHOOK_API_KEY="ch_test_..." \
+  go run github.com/dnoe/cargolint/cmd/cargoconform@latest -url https://cargohook.dev
+```
+
 ## License
 
 MIT — see [LICENSE](LICENSE).

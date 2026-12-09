@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rsm:Waybill xmlns:rsm="iata:waybill:1" xmlns:ram="iata:datamodel:3">
+  <rsm:MessageHeaderDocument>
+    <ram:ID>MSG-CONFORMANCE-1</ram:ID>
+    <ram:Name>Master Air Waybill</ram:Name>
+    <ram:TypeCode>741</ram:TypeCode>
+  </rsm:MessageHeaderDocument>
+  <rsm:BusinessHeaderDocument>
+    <ram:ID>176-12345675</ram:ID>
+  </rsm:BusinessHeaderDocument>
+  <rsm:MasterConsignment>
+    <ram:TotalPieceQuantity>4</ram:TotalPieceQuantity>
+    <ram:IncludedTareGrossWeightMeasure unitCode="LBR">320.50</ram:IncludedTareGrossWeightMeasure>
+    <ram:OriginLocation><ram:ID>JFK</ram:ID></ram:OriginLocation>
+    <ram:FinalDestinationLocation><ram:ID>LHR</ram:ID></ram:FinalDestinationLocation>
+    <ram:ApplicableFreightRateServiceCharge>
+      <ram:LineNumber>1</ram:LineNumber>
+      <ram:PieceQuantity>4</ram:PieceQuantity>
+      <ram:GrossWeightMeasure unitCode="LBR">320.50</ram:GrossWeightMeasure>
+      <ram:GoodsDescription>OPTICAL SCANNERS</ram:GoodsDescription>
+      <ram:HarmonizedTariffCode>901380</ram:HarmonizedTariffCode>
+    </ram:ApplicableFreightRateServiceCharge>
+  </rsm:MasterConsignment>
+</rsm:Waybill>

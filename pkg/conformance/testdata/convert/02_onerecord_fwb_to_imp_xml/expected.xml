@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Waybill xmlns="iata:waybill:1">
+  <MessageHeaderDocument>
+    <ID>3a5bb40498dffdb6be1cfc325e1c456ab47271046375e9c1e09e4f331b7da17b</ID>
+    <Name>Master Air Waybill</Name>
+    <TypeCode>741</TypeCode>
+  </MessageHeaderDocument>
+  <BusinessHeaderDocument>
+    <ID>176-12345675</ID>
+    <SignatoryCarrierAuthentication>
+      <IssueAuthenticationLocation></IssueAuthenticationLocation>
+    </SignatoryCarrierAuthentication>
+  </BusinessHeaderDocument>
+  <MasterConsignment>
+    <OriginLocation>
+      <ID>JFK</ID>
+    </OriginLocation>
+    <FinalDestinationLocation>
+      <ID>LHR</ID>
+    </FinalDestinationLocation>
+    <TotalPieceQuantity>4</TotalPieceQuantity>
+    <IncludedTareGrossWeightMeasure unitCode="LBR">320.50</IncludedTareGrossWeightMeasure>
+    <ApplicableOriginCurrencyExchange></ApplicableOriginCurrencyExchange>
+    <HandlingSPHInstructions></HandlingSPHInstructions>
+    <HandlingSSRInstructions></HandlingSSRInstructions>
+    <HandlingOSIInstructions></HandlingOSIInstructions>
+    <ApplicableFreightRateServiceCharge>
+      <LineNumber>1</LineNumber>
+      <PieceQuantity>4</PieceQuantity>
+      <GrossWeightMeasure unitCode="LBR">320.50</GrossWeightMeasure>
+      <GoodsDescription>OPTICAL SCANNERS</GoodsDescription>
+      <HarmonizedTariffCode>901380</HarmonizedTariffCode>
+    </ApplicableFreightRateServiceCharge>
+  </MasterConsignment>
+</Waybill>

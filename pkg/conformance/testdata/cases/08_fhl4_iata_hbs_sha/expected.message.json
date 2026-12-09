@@ -1,0 +1,82 @@
+{
+  "awb": {
+    "airline_name": "Emirates SkyCargo",
+    "check_digit": "5",
+    "formatted": "176-12345675",
+    "prefix": "176",
+    "serial": "1234567",
+    "valid": true
+  },
+  "fhl": {
+    "houses": [
+      {
+        "consignee": {
+          "address": "22 FLEET ST",
+          "city": "LONDON",
+          "country": "GB",
+          "name": "LONDON LABS LTD",
+          "raw_lines": [
+            "LONDON LABS LTD",
+            "22 FLEET ST",
+            "LONDON/GB"
+          ]
+        },
+        "destination": "LHR",
+        "house_awb": "HAWB998811",
+        "hs_codes": [
+          "901380"
+        ],
+        "nature_of_goods": "OPTICAL SCANNER OPTICAL LASER SCANNERS",
+        "oci": [
+          {
+            "control_code": "T",
+            "control_name": "Trader ID / EORI",
+            "country_code": "DE",
+            "identifier": "DE99887766",
+            "info_code": "SHP"
+          }
+        ],
+        "origin": "DXB",
+        "pieces": 10,
+        "shipper": {
+          "address": "RINGSTR 9",
+          "city": "MUNICH",
+          "country": "DE",
+          "name": "OPTICS GMBH",
+          "raw_lines": [
+            "OPTICS GMBH",
+            "RINGSTR 9",
+            "MUNICH/DE"
+          ]
+        },
+        "slac": 240,
+        "special_handling_codes": [
+          "EAW",
+          "SPX"
+        ],
+        "weight": {
+          "formatted": "1250.50",
+          "unit": "K",
+          "weight_hundredths": 125050
+        }
+      }
+    ],
+    "master_destination": "LHR",
+    "master_origin": "DXB",
+    "master_pieces": 10,
+    "master_weight": {
+      "formatted": "1250.50",
+      "unit": "K",
+      "weight_hundredths": 125050
+    }
+  },
+  "ics2_audit": {
+    "has_hs6": true,
+    "has_oci": true,
+    "ready": true
+  },
+  "idempotency_hash": "026a0f2b72f0e1bdd09306158831d2c27cf1cbe25f7961169c6208ad3508a779",
+  "message_type": "FHL",
+  "schema": "cargohook.message/v1",
+  "version": "4"
+}

@@ -1,0 +1,46 @@
+{
+  "@context": {
+    "cargo": "https://onerecord.iata.org/ns/cargo#"
+  },
+  "@graph": [
+    {
+      "@id": "urn:cargohook:waybill:176-12345675",
+      "@type": "cargo:Waybill",
+      "cargo:arrivalLocation": {
+        "@type": "cargo:Location",
+        "cargo:code": "LHR"
+      },
+      "cargo:containedPieces": [
+        {
+          "@id": "urn:cargohook:waybill:176-12345675:piece:1",
+          "@type": "cargo:Piece",
+          "cargo:goodsDescription": "INDUSTRIAL VALVES",
+          "cargo:grossWeight": {
+            "@type": "cargo:Value",
+            "cargo:numericalValue": 1250.50,
+            "cargo:unit": "KGM"
+          },
+          "cargo:hsCodes": [
+            "848180"
+          ],
+          "cargo:pieceCount": 10
+        }
+      ],
+      "cargo:originLocation": {
+        "@type": "cargo:Location",
+        "cargo:code": "DXB"
+      },
+      "cargo:totalGrossWeight": {
+        "@type": "cargo:Value",
+        "cargo:numericalValue": 1250.50,
+        "cargo:unit": "KGM"
+      },
+      "cargo:totalPieceCount": 10,
+      "cargo:waybillNumber": "176-12345675",
+      "cargo:waybillPrefix": "176",
+      "cargo:waybillSerial": "12345675",
+      "cargo:waybillType": "Master"
+    }
+  ],
+  "cargo:idempotencyHash": "fb899f1a8661a4d911a36a26d4d5c1b289e019c021fd69b83b2101e0a986c08d"
+}

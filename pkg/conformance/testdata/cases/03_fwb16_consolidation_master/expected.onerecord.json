@@ -1,0 +1,44 @@
+{
+  "@context": {
+    "cargo": "https://onerecord.iata.org/ns/cargo#"
+  },
+  "@graph": [
+    {
+      "@id": "urn:cargohook:waybill:176-12345675",
+      "@type": "cargo:Waybill",
+      "cargo:arrivalLocation": {
+        "@type": "cargo:Location",
+        "cargo:code": "LHR"
+      },
+      "cargo:containedPieces": [
+        {
+          "@id": "urn:cargohook:waybill:176-12345675:piece:1",
+          "@type": "cargo:Piece",
+          "cargo:goodsDescription": "",
+          "cargo:grossWeight": {
+            "@type": "cargo:Value",
+            "cargo:numericalValue": 1250.50,
+            "cargo:unit": "KGM"
+          },
+          "cargo:hsCodes": null,
+          "cargo:pieceCount": 10
+        }
+      ],
+      "cargo:originLocation": {
+        "@type": "cargo:Location",
+        "cargo:code": "DXB"
+      },
+      "cargo:totalGrossWeight": {
+        "@type": "cargo:Value",
+        "cargo:numericalValue": 1250.50,
+        "cargo:unit": "KGM"
+      },
+      "cargo:totalPieceCount": 10,
+      "cargo:waybillNumber": "176-12345675",
+      "cargo:waybillPrefix": "176",
+      "cargo:waybillSerial": "12345675",
+      "cargo:waybillType": "Master"
+    }
+  ],
+  "cargo:idempotencyHash": "71258503660993fbdb2741820b99687ad062fae50a88b3775439b83245f4b397"
+}
