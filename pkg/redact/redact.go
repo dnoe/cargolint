@@ -76,9 +76,6 @@ func RedactBAI2(r io.Reader, w io.Writer, opts Options) error {
 		seed = defaultSeed
 	}
 	le := stream.LineEnd
-	if le == "" {
-		le = "\n"
-	}
 
 	var out strings.Builder
 	for _, rec := range stream.Records {
@@ -102,43 +99,61 @@ func redactBAI2Record(rec lexer.BAI2Record, seed string) string {
 	if rec.HasSlash {
 		slash = "/"
 	}
+	origLen := len(rec.Body) + len(slash)
 	fields := make([]string, len(rec.Fields))
 	copy(fields, rec.Fields)
 
 	switch rec.Code {
 	case "01":
-		if len(fields) > 1 && fields[1] != "" {
-			fields[1] = token("SND", fields[1], seed, 8)
-		}
-		if len(fields) > 2 && fields[2] != "" {
-			fields[2] = token("RCV", fields[2], seed, 8)
-		}
+		redactPairAndFit(fields, 1, "SND", 2, "RCV", seed, slash, origLen)
 	case "02":
-		if len(fields) > 1 && fields[1] != "" {
-			fields[1] = token("RCV", fields[1], seed, 8)
-		}
-		if len(fields) > 2 && fields[2] != "" {
-			fields[2] = token("ORG", fields[2], seed, 8)
-		}
+		redactPairAndFit(fields, 1, "RCV", 2, "ORG", seed, slash, origLen)
 	case "03":
 		if len(fields) > 1 && fields[1] != "" {
-			fields[1] = token("ACT", fields[1], seed, 10)
+			origAcct := fields[1]
+			fields[1] = token("ACT", origAcct, seed, 10)
+			// Never truncate trailing monetary summary fields on record 03;
+			// shrink the account token to original width when needed for col-80.
+			if origLen <= 80 && joinedLen(fields, slash) > 80 {
+				fields[1] = fitToken("ACT", origAcct, seed, len(origAcct))
+			}
 		}
 	case "16":
 		if len(fields) >= 4 {
 			_, nextIdx, _ := lexer.ConsumeFundsFields(fields, 3)
-			// BankRef at nextIdx, CustRef at nextIdx+1, Text from nextIdx+2 onward.
+			var origBR, origCR string
 			if nextIdx < len(fields) && fields[nextIdx] != "" {
-				fields[nextIdx] = token("BRF", fields[nextIdx], seed, 8)
+				origBR = fields[nextIdx]
+				fields[nextIdx] = token("BRF", origBR, seed, 8)
 			}
 			if nextIdx+1 < len(fields) && fields[nextIdx+1] != "" {
-				fields[nextIdx+1] = token("CRF", fields[nextIdx+1], seed, 8)
+				origCR = fields[nextIdx+1]
+				fields[nextIdx+1] = token("CRF", origCR, seed, 8)
 			}
 			if nextIdx+2 < len(fields) {
 				origText := strings.Join(fields[nextIdx+2:], ",")
 				if origText != "" {
-					masked := token("TXT", origText, seed, 12)
-					fields = append(fields[:nextIdx+2], masked)
+					fields = append(fields[:nextIdx+2], token("TXT", origText, seed, 12))
+				}
+			}
+			if joinedLen(fields, slash) > 80 {
+				// First trim only the non-monetary TXT token to respect col-80.
+				if nextIdx+2 < len(fields) && fields[nextIdx+2] != "" {
+					excess := joinedLen(fields, slash) - 80
+					txt := fields[nextIdx+2]
+					if excess >= len(txt) {
+						fields[nextIdx+2] = ""
+					} else {
+						fields[nextIdx+2] = txt[:len(txt)-excess]
+					}
+				}
+				if origLen <= 80 && joinedLen(fields, slash) > 80 {
+					if origBR != "" {
+						fields[nextIdx] = fitToken("BRF", origBR, seed, len(origBR))
+					}
+					if joinedLen(fields, slash) > 80 && origCR != "" {
+						fields[nextIdx+1] = fitToken("CRF", origCR, seed, len(origCR))
+					}
 				}
 			}
 		}
@@ -146,17 +161,31 @@ func redactBAI2Record(rec lexer.BAI2Record, seed string) string {
 		return rec.Raw
 	}
 
-	joined := strings.Join(fields, ",") + slash
-	// Enforce column-80 wrap cap if the resulting redacted line grew past 80 chars.
-	if len(joined) > 80 {
-		maxBody := 80 - len(slash)
-		body := strings.Join(fields, ",")
-		if len(body) > maxBody && maxBody > 0 {
-			body = body[:maxBody]
-		}
-		joined = body + slash
+	return strings.Join(fields, ",") + slash
+}
+
+func joinedLen(fields []string, slash string) int {
+	return len(strings.Join(fields, ",")) + len(slash)
+}
+
+func redactPairAndFit(fields []string, idx1 int, p1 string, idx2 int, p2, seed, slash string, origLen int) {
+	var orig1, orig2 string
+	if len(fields) > idx1 && fields[idx1] != "" {
+		orig1 = fields[idx1]
+		fields[idx1] = token(p1, orig1, seed, 8)
 	}
-	return joined
+	if len(fields) > idx2 && fields[idx2] != "" {
+		orig2 = fields[idx2]
+		fields[idx2] = token(p2, orig2, seed, 8)
+	}
+	if origLen <= 80 && joinedLen(fields, slash) > 80 {
+		if orig1 != "" {
+			fields[idx1] = fitToken(p1, orig1, seed, len(orig1))
+		}
+		if joinedLen(fields, slash) > 80 && orig2 != "" {
+			fields[idx2] = fitToken(p2, orig2, seed, len(orig2))
+		}
+	}
 }
 
 func redactBAI2Continuation(parentCode string, cont lexer.BAI2Line, idx int, seed string) string {
@@ -172,14 +201,7 @@ func redactBAI2Continuation(parentCode string, cont lexer.BAI2Line, idx int, see
 	if strings.TrimSpace(payload) == "" {
 		return cont.Raw
 	}
-	masked := "88," + token(fmt.Sprintf("C%02d", idx+1), payload, seed, 16) + slash
-	if len(masked) > 80 {
-		maxBody := 80 - len(slash)
-		if maxBody > 3 && len(masked)-len(slash) > maxBody {
-			masked = masked[:maxBody] + slash
-		}
-	}
-	return masked
+	return "88," + token(fmt.Sprintf("C%02d", idx+1), payload, seed, 16) + slash
 }
 
 // RedactMT940 masks :20:, :21:, :25:, :61: reference tails, and :86: narratives
@@ -194,9 +216,6 @@ func RedactMT940(r io.Reader, w io.Writer, opts Options) error {
 		seed = defaultSeed
 	}
 	le := stream.LineEnd
-	if le == "" {
-		le = "\n"
-	}
 
 	var out strings.Builder
 	for i, stmt := range stream.Statements {
@@ -244,7 +263,7 @@ func redactMT940Line61(val string, seed string) string {
 	lines := strings.Split(val, "\n")
 	first := strings.TrimSpace(lines[0])
 	if len(first) < 12 {
-		return first
+		return token("RAW61", val, seed, 12)
 	}
 	pos := 6
 	if pos+4 <= len(first) && isDigits(first[pos:pos+4]) {
@@ -256,7 +275,7 @@ func redactMT940Line61(val string, seed string) string {
 	case pos < len(first) && (first[pos] == 'C' || first[pos] == 'D'):
 		pos++
 	default:
-		return first
+		return token("RAW61", val, seed, 12)
 	}
 	if pos < len(first) && ((first[pos] >= 'A' && first[pos] <= 'Z') || (first[pos] >= 'a' && first[pos] <= 'z')) {
 		pos++
@@ -281,28 +300,34 @@ func redactMT940Line61(val string, seed string) string {
 	return prefix + token("R", refTail, seed, 8)
 }
 
-func token(prefix, input, seed string, hexLen int) string {
+func digestHex(prefix, input, seed string) string {
 	h := sha256.New()
 	h.Write([]byte(seed))
 	h.Write([]byte{0})
 	h.Write([]byte(prefix))
 	h.Write([]byte{0})
 	h.Write([]byte(strings.TrimSpace(input)))
-	sum := hex.EncodeToString(h.Sum(nil))
-	if hexLen > len(sum) {
-		hexLen = len(sum)
+	return strings.ToUpper(hex.EncodeToString(h.Sum(nil)))
+}
+
+func token(prefix, input, seed string, hexLen int) string {
+	sum := digestHex(prefix, input, seed)
+	return prefix + "_" + sum[:min(hexLen, len(sum))]
+}
+
+func fitToken(prefix, input, seed string, maxLen int) string {
+	sum := digestHex(prefix, input, seed)
+	if maxLen <= 1 {
+		return sum[:1]
 	}
-	return prefix + "_" + strings.ToUpper(sum[:hexLen])
+	return prefix[:1] + sum[:min(maxLen-1, len(sum))]
 }
 
 func isDigits(s string) bool {
-	if s == "" {
-		return false
-	}
 	for i := 0; i < len(s); i++ {
 		if s[i] < '0' || s[i] > '9' {
 			return false
 		}
 	}
-	return true
+	return len(s) > 0
 }

@@ -185,4 +185,47 @@ func TestMinorUnitArithmeticAndFormatting(t *testing.T) {
 	if _, err := SafeNegInt64(math.MinInt64); err == nil {
 		t.Fatalf("expected SafeNegInt64 MinInt64 overflow")
 	}
+
+	// Trailing '+' in ParseDecimalMinorUnits and sign-only ParseImpliedMinorUnits
+	if v, err := ParseDecimalMinorUnits("12.34+", 2); err != nil || v != 1234 {
+		t.Fatalf("trailing plus got (%d,%v)", v, err)
+	}
+	if _, err := ParseImpliedMinorUnits("-"); err == nil {
+		t.Fatalf("expected error for sign-only '-'")
+	}
+
+	// High-decimal (>18) FormatMinorUnits without uint64 scale overflow
+	if got := FormatMinorUnits(5, 20); got != "0.00000000000000000005" {
+		t.Fatalf("FormatMinorUnits(5, 20) = %q", got)
+	}
+	if got := FormatMinorUnits(-1234567890123456789, 19); got != "-0.1234567890123456789" {
+		t.Fatalf("FormatMinorUnits(-19digits, 19) = %q", got)
+	}
+	if got := FormatMinorUnits(math.MaxInt64, 19); got != "0.9223372036854775807" {
+		t.Fatalf("FormatMinorUnits(MaxInt64, 19) = %q", got)
+	}
+}
+
+func TestDictionaryInvariants(t *testing.T) {
+	all := All()
+	if len(all) != Count() || len(all) < 165 {
+		t.Fatalf("unexpected code count %d/%d", len(all), Count())
+	}
+	prev := ""
+	for _, info := range all {
+		if len(info.Code) != 3 {
+			t.Errorf("code %q not 3 chars", info.Code)
+		}
+		if info.Code <= prev {
+			t.Errorf("All() not sorted/unique at %q", info.Code)
+		}
+		prev = info.Code
+		if info.Category == "" || info.Description == "" {
+			t.Errorf("code %s missing category or description", info.Code)
+		}
+		got, ok := Lookup(info.Code)
+		if !ok || got != info {
+			t.Errorf("Lookup(%s) = (%+v, %v), want %+v", info.Code, got, ok, info)
+		}
+	}
 }

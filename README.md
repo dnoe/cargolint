@@ -33,10 +33,10 @@ r88lint explain 165
 r88lint explain --list
 
 # Deterministically scrub PII while preserving checksums and column-80 wraps
-r88lint redact statement.bai | r88lint check -
+r88lint redact --format auto statement.bai | r88lint check -
 
 # High-level structural summary (no transaction payloads or PII)
-r88lint preview --json statement.bai
+r88lint preview --json --format auto statement.bai
 ```
 
 ---

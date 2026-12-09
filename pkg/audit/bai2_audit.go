@@ -210,6 +210,8 @@ func AuditBAI2Stream(stream *lexer.BAI2Stream) *Report {
 			for _, s := range summaries {
 				if _, ok := baicodes.Lookup(s.TypeCode); !ok && s.TypeCode != "" {
 					addWarn("BAI2_UNKNOWN_TYPE_CODE", rec.LineNum, "03", fmt.Sprintf("unrecognized BAI2 summary code %q", s.TypeCode))
+				} else if baicodes.IsCustomCode(s.TypeCode) {
+					addWarn("BAI2_CUSTOM_TYPE_CODE", rec.LineNum, "03", fmt.Sprintf("bank-defined custom BAI2 code %s", s.TypeCode))
 				}
 				var addOvf error
 				accountRunningSum, addOvf = baicodes.SafeAddInt64(accountRunningSum, s.AmountMinor)

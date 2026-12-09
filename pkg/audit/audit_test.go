@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/dnoe/r88lint/pkg/audit"
+	"github.com/dnoe/r88lint/pkg/lexer"
 )
 
 type errReader struct{}
@@ -262,7 +263,89 @@ func TestMT940EdgeAndErrorPaths(t *testing.T) {
 	if _, err := audit.ParseMT940Tx61(1, "26XX08C10,00NTRF", 2); err == nil {
 		t.Fatalf("expected invalid :61: date error")
 	}
-	if _, err := audit.ParseMT940Tx61(1, "261208CXYZ", 2); err == nil {
+	if _, err := audit.ParseMT940Tx61(1, "2612081208CX!", 2); err == nil {
 		t.Fatalf("expected missing :61: amount error")
+	}
+
+	// Empty BAI2 & MT940 -> stream.Errors surfaced in Audit*
+	if repEmptyB, _ := audit.AuditBAI2(strings.NewReader("")); repEmptyB.Valid || !hasErrCode(repEmptyB, "BAI2_EMPTY_INPUT") {
+		t.Fatalf("expected BAI2_EMPTY_INPUT, got %+v", repEmptyB.Errors)
+	}
+	if repEmptyM, _ := audit.AuditMT940(strings.NewReader("ORPHAN\n")); repEmptyM.Valid || !hasErrCode(repEmptyM, "MT940_NO_STATEMENTS") || !hasWarnCode(repEmptyM, "MT940_ORPHAN_LINE") {
+		t.Fatalf("expected MT940_NO_STATEMENTS + MT940_ORPHAN_LINE, got errs=%+v warns=%+v", repEmptyM.Errors, repEmptyM.Warnings)
+	}
+
+	// BAI2: 03 outside group (accountCurrency fallback), custom 9xx summary code in 03, Extract03Summaries <3 fields / blank typecode,
+	// signed/negative diff int64 overflows in 16, 49, 98, 99, unclosed 03+02 when 99 arrives, and 99 total mismatch.
+	outsideAndCustom := strings.Join([]string{
+		"01,S,R,261208,0800,1,,,2/",
+		"03,A,,,915,100,,Z/",
+		"49,100,2/",
+		"02,R,O,1,261208,2359,USD,2/",
+		"03,B,USD,010,100,,Z/",
+		"99,999,1,7/",
+	}, "\n")
+	repOC, _ := audit.AuditBAI2(strings.NewReader(outsideAndCustom))
+	for _, code := range []string{"BAI2_ACCOUNT_OUTSIDE_GROUP", "BAI2_UNCLOSED_ACCOUNT", "BAI2_UNCLOSED_GROUP", "BAI2_99_TOTAL_MISMATCH"} {
+		if !hasErrCode(repOC, code) {
+			t.Errorf("expected %s in %+v", code, repOC.Errors)
+		}
+	}
+	if !hasWarnCode(repOC, "BAI2_CUSTOM_TYPE_CODE") {
+		t.Errorf("expected BAI2_CUSTOM_TYPE_CODE on 03 summary 915, got %+v", repOC.Warnings)
+	}
+
+	// Overflow diffs across 16, 49 diff, 98 diff, and 99 diff.
+	diffOvf := strings.Join([]string{
+		"01,S,R,261208,0800,1,,,2/",
+		"02,R,O,1,261208,2359,USD,2/",
+		"03,A,USD,010,-9223372036854775800,,Z/",
+		"16,475,-100,Z,B,C,OVF/",
+		"49,9223372036854775807,3/",
+		"03,C,USD,010,-9223372036854775800,,Z/",
+		"49,9223372036854775807,2/",
+		"98,-9223372036854775800,2,7/",
+		"02,R,O,1,261208,2359,USD,2/",
+		"03,B,USD,010,100,,Z/",
+		"49,100,2/",
+		"98,100,1,4/",
+		"99,9223372036854775807,2,13/",
+	}, "\n")
+	repDiff, _ := audit.AuditBAI2(strings.NewReader(diffOvf))
+	if !hasErrCode(repDiff, "BAI2_INT64_OVERFLOW") {
+		t.Fatalf("expected BAI2_INT64_OVERFLOW, got %+v", repDiff.Errors)
+	}
+
+	if _, errs, _ := audit.Extract03Summaries(lexer.BAI2Record{Code: "03", Fields: []string{"03", "A"}}); len(errs) == 0 {
+		t.Fatalf("expected error on 03 with <3 fields")
+	}
+	if items, _, _ := audit.Extract03Summaries(lexer.BAI2Record{Code: "03", Fields: []string{"03", "A", "USD", "", "165", "100", "1"}}); len(items) != 1 || items[0].AmountMinor != 100 {
+		t.Fatalf("expected blank slot skipped cleanly, got %+v", items)
+	}
+
+	// MT940 overflows (txNet, open+tx, diff) + ParseMT940Balance / ParseMT940Tx61 extra edge cases.
+	mtOvf1 := ":20:R1\n:25:A1\n:60F:C261208EUR92233720368547758,00\n:61:261208C100,00NTRF\n:62F:C261208EUR92233720368547758,00\n"
+	if repM1, _ := audit.AuditMT940(strings.NewReader(mtOvf1)); !hasErrCode(repM1, "MT940_INT64_OVERFLOW") {
+		t.Fatalf("expected expectedClosing MT940_INT64_OVERFLOW, got %+v", repM1.Errors)
+	}
+	mtOvf2 := ":20:R2\n:25:A2\n:60F:C261208EUR92233720368547758,00\n:61:261208C1,00NTRF\n:61:261208C92233720368547758,00NTRF\n:62F:D261208EUR92233720368547758,00\n"
+	if repM2, _ := audit.AuditMT940(strings.NewReader(mtOvf2)); !hasErrCode(repM2, "MT940_INT64_OVERFLOW") {
+		t.Fatalf("expected txNet MT940_INT64_OVERFLOW, got %+v", repM2.Errors)
+	}
+	mtOvf3 := ":20:R3\n:25:A3\n:60F:C261208EUR92233720368547758,00\n:62F:D261208EUR92233720368547758,00\n"
+	if repM3, _ := audit.AuditMT940(strings.NewReader(mtOvf3)); !hasErrCode(repM3, "MT940_INT64_OVERFLOW") {
+		t.Fatalf("expected closing diff MT940_INT64_OVERFLOW, got %+v", repM3.Errors)
+	}
+	if _, err := audit.ParseMT940Balance("60F", "C26120812310,00"); err == nil {
+		t.Fatalf("expected non-alpha currency error")
+	}
+	if _, err := audit.ParseMT940Balance("60F", "C261208EURbad"); err == nil {
+		t.Fatalf("expected bad balance decimal error")
+	}
+	if _, err := audit.ParseMT940Tx61(1, "2612081208C10,123NTRF", 2); err == nil {
+		t.Fatalf("expected :61: bad decimal error")
+	}
+	if tx, err := audit.ParseMT940Tx61(1, "261208C10,00NT", 2); err != nil || tx.TxType != "NT" {
+		t.Fatalf("expected short txType 'NT', got (%+v, %v)", tx, err)
 	}
 }

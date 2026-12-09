@@ -155,3 +155,63 @@ func TestTokenizeMT940(t *testing.T) {
 		t.Fatalf("expected multi-line :86: joined, got %q", st.Statements[0].Tags[5].Value)
 	}
 }
+
+func TestLexerReviewEdgeCasesAndBOM(t *testing.T) {
+	// BAI2: UTF-8 BOM, empty '/' line, 1-char line, non-alnum code, comma-less 2-char line, PII comma-less line, >1MiB line error.
+	bomBAI := "\xEF\xBB\xBF01,S,R,261208,0800,1,,,2/\n/\nX/\nA$,1/\n01/\nJOHN DOE ACCT 123456/\n"
+	st, err := lexer.TokenizeBAI2(strings.NewReader(bomBAI))
+	if err != nil {
+		t.Fatalf("TokenizeBAI2 BOM: %v", err)
+	}
+	if st.Records[0].Code != "01" {
+		t.Fatalf("expected UTF-8 BOM stripped on 01, got %q", st.Records[0].Code)
+	}
+	for _, e := range st.Errors {
+		if strings.Contains(e.Message, "JOHN") || strings.Contains(e.Message, "123456") || strings.Contains(e.Record, "JOHN") {
+			t.Fatalf("lexer leaked raw line content into error: %+v", e)
+		}
+	}
+	hugeLine := "16," + strings.Repeat("A", 1024*1024+16) + "/\n"
+	if _, err := lexer.TokenizeBAI2(strings.NewReader(hugeLine)); err == nil {
+		t.Fatalf("expected scanner error on >1MiB BAI2 line")
+	}
+
+	// MT940: UTF-8 BOM, unclosed {1: before second {1:, bare :20: split, empty first-line tag, malformed tags, >1MiB line.
+	bomMT := "\xEF\xBB\xBF{1:F01AAA}{4:\n:20:S1\n:86:\nCONT_LINE\n{1:F01BBB}{4:\n:20:S2\n:AB:NOTTAG\n:20a:BAD\n:2012:BAD\n:20\n:20:S3\n:25:A3\n"
+	mt, err := lexer.TokenizeMT940(strings.NewReader(bomMT))
+	if err != nil {
+		t.Fatalf("TokenizeMT940 BOM: %v", err)
+	}
+	if len(mt.Statements) != 3 {
+		t.Fatalf("expected 3 statements split across {1: and bare :20:, got %d", len(mt.Statements))
+	}
+	if mt.Statements[0].Tags[1].Value != "CONT_LINE" {
+		t.Fatalf("expected empty-first-line continuation value 'CONT_LINE', got %q", mt.Statements[0].Tags[1].Value)
+	}
+	hugeMT := ":86:" + strings.Repeat("B", 1024*1024+16) + "\n"
+	if _, err := lexer.TokenizeMT940(strings.NewReader(hugeMT)); err == nil {
+		t.Fatalf("expected scanner error on >1MiB MT940 line")
+	}
+}
+
+func FuzzTokenizeBAI2(f *testing.F) {
+	f.Add([]byte("01,S,R,261208,0800,1,,,2/\n02,R,O,1,261208,2359,USD,2/\n03,ACT,USD,010,100,,Z/\n16,165,100,Z,B,C,T/\n49,200,2/\n98,200,1,4/\n99,200,1,6/\n"))
+	f.Add([]byte("88,orphan/\nX\n"))
+	f.Fuzz(func(t *testing.T, data []byte) {
+		if len(data) > 64*1024 {
+			return
+		}
+		_, _ = lexer.TokenizeBAI2(strings.NewReader(string(data)))
+	})
+}
+
+func FuzzTokenizeMT940(f *testing.F) {
+	f.Add([]byte("{1:F01TEST}{4:\n:20:REF\n:25:ACT\n:60F:C261208EUR100,00\n:61:2612081208C10,00NTRFREF\n:86:DESC\n:62F:C261208EUR110,00\n-}"))
+	f.Add([]byte(":AB:bad\n:86:\nline2\n"))
+	f.Fuzz(func(t *testing.T, data []byte) {
+		if len(data) > 64*1024 {
+			return
+		}
+		_, _ = lexer.TokenizeMT940(strings.NewReader(string(data)))
+	})
+}

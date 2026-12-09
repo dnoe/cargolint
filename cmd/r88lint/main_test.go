@@ -145,4 +145,50 @@ func TestCLISubcommands(t *testing.T) {
 	if code := run([]string{"preview", "--badflag"}, strings.NewReader(""), &out, &errBuf); code != 2 {
 		t.Fatalf("preview bad flag exit=%d, want 2", code)
 	}
+
+	// check text with warnings
+	missingSlash := filepath.Join("..", "..", "testdata", "03_bai2_missing_slash_crlf.bai")
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{"check", missingSlash}, strings.NewReader(""), &out, &errBuf); code != 0 || !strings.Contains(out.String(), "WARN") {
+		t.Fatalf("expected PASS with WARN line, got code=%d out=%s", code, out.String())
+	}
+
+	// redact --format bai2/mt940/invalid and scanner error (>1MiB single line)
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{"redact", "--format", "bai2", jpm}, strings.NewReader(""), &out, &errBuf); code != 0 || !strings.Contains(out.String(), "SND_") || strings.Contains(out.String(), "1234567890") {
+		t.Fatalf("redact --format bai2 failed (%d): %s", code, out.String())
+	}
+	out.Reset()
+	if code := run([]string{"redact", "--format", "mt940", mt}, strings.NewReader(""), &out, &errBuf); code != 0 || !strings.Contains(out.String(), ":25:IBAN_") {
+		t.Fatalf("redact --format mt940 failed (%d): %s", code, out.String())
+	}
+	if code := run([]string{"redact", "--format", "bogus", jpm}, strings.NewReader(""), &out, &errBuf); code != 2 {
+		t.Fatalf("redact bad format exit=%d, want 2", code)
+	}
+	huge := "16," + strings.Repeat("Z", 1024*1024+16) + "/\n"
+	if code := run([]string{"redact", "-"}, strings.NewReader(huge), &out, &errBuf); code != 1 {
+		t.Fatalf("redact >1MiB line exit=%d, want 1", code)
+	}
+
+	// preview --format bai2/invalid and scanner error
+	out.Reset()
+	if code := run([]string{"preview", "--format", "bai2", jpm}, strings.NewReader(""), &out, &errBuf); code != 0 || !strings.Contains(out.String(), "Format:       bai2") {
+		t.Fatalf("preview --format bai2 failed (%d): %s", code, out.String())
+	}
+	if code := run([]string{"preview", "--format", "bogus", jpm}, strings.NewReader(""), &out, &errBuf); code != 2 {
+		t.Fatalf("preview bad format exit=%d, want 2", code)
+	}
+	if code := run([]string{"preview", "-"}, strings.NewReader(huge), &out, &errBuf); code != 2 {
+		t.Fatalf("preview >1MiB line exit=%d, want 2", code)
+	}
+
+	// Max input size check (temporary low limit)
+	origMax := maxInputBytes
+	maxInputBytes = 32
+	t.Cleanup(func() { maxInputBytes = origMax })
+	if code := run([]string{"check", "-"}, strings.NewReader(strings.Repeat("A", 64)), &out, &errBuf); code != 2 || !strings.Contains(errBuf.String(), "exceeds maximum size") {
+		t.Fatalf("expected max size error exit=2, got code=%d err=%s", code, errBuf.String())
+	}
 }

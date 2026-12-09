@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -17,6 +16,8 @@ import (
 )
 
 const version = "0.1.0"
+
+var maxInputBytes int64 = 64 * 1024 * 1024
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
@@ -56,21 +57,31 @@ func printUsage(w io.Writer) {
 Usage:
   r88lint check [--json] [--format auto|bai2|mt940] <file|->
   r88lint explain [--json] [--list] [<code>]
-  r88lint redact [--seed <salt>] [-o <out>] <file|->
-  r88lint preview [--json] <file|->
+  r88lint redact [--seed <salt>] [--format auto|bai2|mt940] [-o <out>] <file|->
+  r88lint preview [--json] [--format auto|bai2|mt940] <file|->
   r88lint version`)
 }
 
 func readInput(path string, stdin io.Reader) ([]byte, error) {
+	var src io.Reader
 	if path == "" || path == "-" {
-		return io.ReadAll(io.LimitReader(stdin, 64*1024*1024))
+		src = stdin
+	} else {
+		f, err := os.Open(path)
+		if err != nil {
+			return nil, err
+		}
+		defer f.Close()
+		src = f
 	}
-	f, err := os.Open(path)
+	raw, err := io.ReadAll(io.LimitReader(src, maxInputBytes+1))
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
-	return io.ReadAll(io.LimitReader(f, 64*1024*1024))
+	if int64(len(raw)) > maxInputBytes {
+		return nil, fmt.Errorf("input exceeds maximum size of %d bytes", maxInputBytes)
+	}
+	return raw, nil
 }
 
 func auditAuto(raw []byte, format string) (*audit.Report, error) {
@@ -194,6 +205,7 @@ func runRedact(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("redact", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	seed := fs.String("seed", "", "optional deterministic HMAC/SHA-256 redaction seed")
+	format := fs.String("format", "auto", "statement format: auto, bai2, mt940")
 	outPath := fs.String("o", "", "output file path (defaults to stdout)")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -208,7 +220,19 @@ func runRedact(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 2
 	}
 	var outBuf bytes.Buffer
-	if _, err := redact.RedactAuto(bytes.NewReader(raw), &outBuf, redact.Options{Seed: *seed}); err != nil {
+	opts := redact.Options{Seed: *seed}
+	switch strings.ToLower(strings.TrimSpace(*format)) {
+	case "", "auto":
+		_, err = redact.RedactAuto(bytes.NewReader(raw), &outBuf, opts)
+	case "bai2":
+		err = redact.RedactBAI2(bytes.NewReader(raw), &outBuf, opts)
+	case "mt940":
+		err = redact.RedactMT940(bytes.NewReader(raw), &outBuf, opts)
+	default:
+		fmt.Fprintf(stderr, "unsupported format %q (expected auto, bai2, or mt940)\n", *format)
+		return 2
+	}
+	if err != nil {
 		fmt.Fprintf(stderr, "redaction error: %v\n", err)
 		return 1
 	}
@@ -242,6 +266,7 @@ func runPreview(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("preview", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	asJSON := fs.Bool("json", false, "emit JSON structural preview")
+	format := fs.String("format", "auto", "statement format: auto, bai2, mt940")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -250,11 +275,11 @@ func runPreview(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		path = fs.Arg(0)
 	}
 	raw, err := readInput(path, stdin)
-	if err != nil && !errors.Is(err, io.EOF) {
+	if err != nil {
 		fmt.Fprintf(stderr, "error reading input: %v\n", err)
 		return 2
 	}
-	rep, err := auditAuto(raw, "auto")
+	rep, err := auditAuto(raw, *format)
 	if err != nil {
 		fmt.Fprintf(stderr, "preview error: %v\n", err)
 		return 2

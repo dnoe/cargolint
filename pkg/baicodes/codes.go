@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -101,6 +102,8 @@ func ParseImpliedMinorUnits(s string) (int64, error) {
 		raw = raw[:len(raw)-1]
 	} else if strings.HasSuffix(raw, "+") {
 		raw = raw[:len(raw)-1]
+	} else if strings.HasSuffix(raw, "+") {
+		raw = raw[:len(raw)-1]
 	}
 	if raw == "" {
 		return 0, fmt.Errorf("%w: %q", ErrInvalidAmount, s)
@@ -122,9 +125,6 @@ func ParseImpliedMinorUnits(s string) (int64, error) {
 	if neg {
 		if acc == limitNeg {
 			return math.MinInt64, nil
-		}
-		if acc > limitPos {
-			return 0, ErrOverflow
 		}
 		return -int64(acc), nil
 	}
@@ -152,6 +152,8 @@ func ParseDecimalMinorUnits(s string, decimals int) (int64, error) {
 		raw = raw[1:]
 	} else if strings.HasSuffix(raw, "-") {
 		neg = true
+		raw = raw[:len(raw)-1]
+	} else if strings.HasSuffix(raw, "+") {
 		raw = raw[:len(raw)-1]
 	}
 	raw = strings.TrimSpace(raw)
@@ -214,9 +216,6 @@ func ParseDecimalMinorUnits(s string, decimals int) (int64, error) {
 		if acc == limitNeg {
 			return math.MinInt64, nil
 		}
-		if acc > uint64(math.MaxInt64) {
-			return 0, ErrOverflow
-		}
 		return -int64(acc), nil
 	}
 	if acc > uint64(math.MaxInt64) {
@@ -241,6 +240,18 @@ func FormatMinorUnits(minor int64, decimals int) string {
 		}
 	} else {
 		mag = uint64(minor)
+	}
+	if decimals > 18 {
+		digits := strconv.FormatUint(mag, 10)
+		if len(digits) <= decimals {
+			digits = strings.Repeat("0", decimals+1-len(digits)) + digits
+		}
+		split := len(digits) - decimals
+		res := digits[:split] + "." + digits[split:]
+		if neg {
+			return "-" + res
+		}
+		return res
 	}
 	scale := uint64(1)
 	for i := 0; i < decimals; i++ {

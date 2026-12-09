@@ -271,7 +271,7 @@ func AuditMT940Stream(stream *lexer.MT940Stream) *Report {
 func ParseMT940Balance(tag, val string) (*MT940Balance, error) {
 	firstLine := strings.TrimSpace(strings.SplitN(val, "\n", 2)[0])
 	if len(firstLine) < 11 {
-		return nil, fmt.Errorf("balance too short: %q", firstLine)
+		return nil, fmt.Errorf("balance too short (len=%d)", len(firstLine))
 	}
 	pol := string(firstLine[0])
 	if pol != "C" && pol != "D" {
@@ -282,6 +282,9 @@ func ParseMT940Balance(tag, val string) (*MT940Balance, error) {
 		return nil, fmt.Errorf("invalid YYMMDD date %q", dateStr)
 	}
 	ccy := strings.ToUpper(firstLine[7:10])
+	if !isAllUpperLetters(ccy) {
+		return nil, fmt.Errorf("invalid ISO currency code %q", ccy)
+	}
 	amtRaw := strings.TrimSpace(firstLine[10:])
 	decs := baicodes.CurrencyDecimals(ccy)
 	minor, err := baicodes.ParseDecimalMinorUnits(amtRaw, decs)
@@ -291,11 +294,9 @@ func ParseMT940Balance(tag, val string) (*MT940Balance, error) {
 	if minor < 0 {
 		return nil, fmt.Errorf("negative magnitude in MT940 balance")
 	}
+	// minor >= 0 is guaranteed above, so negation cannot overflow int64.
 	if pol == "D" {
-		minor, err = baicodes.SafeNegInt64(minor)
-		if err != nil {
-			return nil, err
-		}
+		minor = -minor
 	}
 	return &MT940Balance{
 		Tag:         tag,
@@ -356,15 +357,10 @@ func ParseMT940Tx61(lineNum int, val string, decimals int) (*MT940Tx61, error) {
 	if err != nil {
 		return nil, err
 	}
-	if minor < 0 {
-		return nil, fmt.Errorf("unexpected sign in :61: amount")
-	}
-	// C and RD increase balance; D and RC decrease balance.
+	// amtStr contains only unsigned digits/separators, so 0 <= minor <= math.MaxInt64
+	// and negating for D/RC cannot overflow.
 	if pol == "D" || pol == "RC" {
-		minor, err = baicodes.SafeNegInt64(minor)
-		if err != nil {
-			return nil, err
-		}
+		minor = -minor
 	}
 
 	txType := ""
@@ -394,13 +390,19 @@ func ParseMT940Tx61(lineNum int, val string, decimals int) (*MT940Tx61, error) {
 }
 
 func isAllDigits(s string) bool {
-	if s == "" {
-		return false
-	}
 	for i := 0; i < len(s); i++ {
 		if s[i] < '0' || s[i] > '9' {
 			return false
 		}
 	}
-	return true
+	return len(s) > 0
+}
+
+func isAllUpperLetters(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] < 'A' || s[i] > 'Z' {
+			return false
+		}
+	}
+	return len(s) > 0
 }

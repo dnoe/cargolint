@@ -88,12 +88,13 @@ func TokenizeBAI2(r io.Reader) (*BAI2Stream, error) {
 		}
 
 		code := extractRecordCode(body)
+		safeCode := safeRecordCodeLabel(code)
 		if !isValidBAI2Code(code) {
 			stream.Errors = append(stream.Errors, Issue{
 				Code:    "BAI2_UNKNOWN_RECORD_CODE",
 				Line:    lineNum,
-				Record:  code,
-				Message: fmt.Sprintf("unrecognized BAI2 record code %q on line %d", code, lineNum),
+				Record:  safeCode,
+				Message: fmt.Sprintf("unrecognized BAI2 record code %q on line %d", safeCode, lineNum),
 			})
 		}
 
@@ -101,8 +102,8 @@ func TokenizeBAI2(r io.Reader) (*BAI2Stream, error) {
 			stream.Warnings = append(stream.Warnings, Issue{
 				Code:    "BAI2_MISSING_TERMINATOR",
 				Line:    lineNum,
-				Record:  code,
-				Message: fmt.Sprintf("record %s on line %d missing trailing '/' terminator", code, lineNum),
+				Record:  safeCode,
+				Message: fmt.Sprintf("record %s on line %d missing trailing '/' terminator", safeCode, lineNum),
 			})
 		}
 
@@ -171,6 +172,20 @@ func isValidBAI2Code(code string) bool {
 	default:
 		return false
 	}
+}
+
+func safeRecordCodeLabel(code string) string {
+	if len(code) == 0 || len(code) > 3 {
+		return "?"
+	}
+	for i := 0; i < len(code); i++ {
+		c := code[i]
+		isAlnum := (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
+		if !isAlnum {
+			return "?"
+		}
+	}
+	return code
 }
 
 // SplitRecordFields splits a slash-stripped BAI2 line on commas.
