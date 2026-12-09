@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -12,7 +13,29 @@ func TestCLISubcommands(t *testing.T) {
 	var out, errBuf bytes.Buffer
 	jpm := filepath.Join("..", "..", "testdata", "01_bai2_jpm_valid.bai")
 	corrupt := filepath.Join("..", "..", "testdata", "04_bai2_corrupt_49_total.bai")
+	mt := filepath.Join("..", "..", "testdata", "09_mt940_sepa_valid.sta")
 
+	// Help, version, no args, unknown subcommand.
+	if code := run(nil, strings.NewReader(""), &out, &errBuf); code != 2 {
+		t.Fatalf("empty args exit=%d, want 2", code)
+	}
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{"help"}, strings.NewReader(""), &out, &errBuf); code != 0 || !strings.Contains(out.String(), "Usage:") {
+		t.Fatalf("help failed (%d): %s", code, out.String())
+	}
+	out.Reset()
+	if code := run([]string{"version"}, strings.NewReader(""), &out, &errBuf); code != 0 || !strings.Contains(out.String(), "r88lint") {
+		t.Fatalf("version failed (%d): %s", code, out.String())
+	}
+	out.Reset()
+	if code := run([]string{"bogus"}, strings.NewReader(""), &out, &errBuf); code != 2 {
+		t.Fatalf("bogus subcommand exit=%d, want 2", code)
+	}
+
+	// check --json valid
+	out.Reset()
+	errBuf.Reset()
 	if code := run([]string{"check", "--json", jpm}, strings.NewReader(""), &out, &errBuf); code != 0 {
 		t.Fatalf("check valid failed (%d): %s", code, errBuf.String())
 	}
@@ -24,25 +47,62 @@ func TestCLISubcommands(t *testing.T) {
 		t.Fatalf("expected reconciled=true, got %v", chk["reconciled"])
 	}
 
+	// check human valid + MT940 --format + corrupt exit 1 + missing/bad flags
+	out.Reset()
+	if code := run([]string{"check", "--format", "mt940", mt}, strings.NewReader(""), &out, &errBuf); code != 0 || !strings.Contains(out.String(), "[PASS]") {
+		t.Fatalf("check mt940 failed (%d): %s %s", code, out.String(), errBuf.String())
+	}
 	out.Reset()
 	errBuf.Reset()
-	if code := run([]string{"check", corrupt}, strings.NewReader(""), &out, &errBuf); code != 1 {
+	if code := run([]string{"check", corrupt}, strings.NewReader(""), &out, &errBuf); code != 1 || !strings.Contains(out.String(), "[FAIL]") {
 		t.Fatalf("expected exit 1 on corrupt file, got %d", code)
 	}
+	if code := run([]string{"check", "--format", "xml", jpm}, strings.NewReader(""), &out, &errBuf); code != 2 {
+		t.Fatalf("expected exit 2 on bad format, got %d", code)
+	}
+	if code := run([]string{"check", "/nonexistent/file.bai"}, strings.NewReader(""), &out, &errBuf); code != 2 {
+		t.Fatalf("expected exit 2 on missing file, got %d", code)
+	}
+	if code := run([]string{"check", "--badflag"}, strings.NewReader(""), &out, &errBuf); code != 2 {
+		t.Fatalf("expected exit 2 on bad flag, got %d", code)
+	}
 
+	// explain: single text, single --json, custom 900, --list, --list --json, unknown, missing arg, bad flag
 	out.Reset()
 	errBuf.Reset()
-	if code := run([]string{"explain", "165"}, strings.NewReader(""), &out, &errBuf); code != 0 {
-		t.Fatalf("explain 165 failed (%d): %s", code, errBuf.String())
+	if code := run([]string{"explain", "165"}, strings.NewReader(""), &out, &errBuf); code != 0 || !strings.Contains(out.String(), "Preauthorized ACH Credit") {
+		t.Fatalf("explain 165 failed (%d): %s", code, out.String())
 	}
-	if !strings.Contains(out.String(), "Preauthorized ACH Credit") {
-		t.Fatalf("unexpected explain output: %s", out.String())
+	out.Reset()
+	if code := run([]string{"explain", "--json", "165"}, strings.NewReader(""), &out, &errBuf); code != 0 || !strings.Contains(out.String(), `"code": "165"`) {
+		t.Fatalf("explain --json 165 failed (%d): %s", code, out.String())
+	}
+	out.Reset()
+	if code := run([]string{"explain", "925"}, strings.NewReader(""), &out, &errBuf); code != 0 || !strings.Contains(out.String(), "Bank-defined custom") {
+		t.Fatalf("explain 925 failed (%d): %s", code, out.String())
+	}
+	out.Reset()
+	if code := run([]string{"explain", "--list"}, strings.NewReader(""), &out, &errBuf); code != 0 || !strings.Contains(out.String(), "010") {
+		t.Fatalf("explain --list failed (%d)", code)
+	}
+	out.Reset()
+	if code := run([]string{"explain", "--list", "--json"}, strings.NewReader(""), &out, &errBuf); code != 0 || !strings.Contains(out.String(), `"010"`) {
+		t.Fatalf("explain --list --json failed (%d)", code)
+	}
+	if code := run([]string{"explain", "99X"}, strings.NewReader(""), &out, &errBuf); code != 1 {
+		t.Fatalf("explain unknown exit=%d, want 1", code)
+	}
+	if code := run([]string{"explain"}, strings.NewReader(""), &out, &errBuf); code != 2 {
+		t.Fatalf("explain missing arg exit=%d, want 2", code)
+	}
+	if code := run([]string{"explain", "--badflag"}, strings.NewReader(""), &out, &errBuf); code != 2 {
+		t.Fatalf("explain bad flag exit=%d, want 2", code)
 	}
 
-	// Redact -> pipe back into check.
+	// redact -> pipe back into check + -o file + errors
 	out.Reset()
 	errBuf.Reset()
-	if code := run([]string{"redact", jpm}, strings.NewReader(""), &out, &errBuf); code != 0 {
+	if code := run([]string{"redact", "--seed", "myseed", jpm}, strings.NewReader(""), &out, &errBuf); code != 0 {
 		t.Fatalf("redact failed (%d): %s", code, errBuf.String())
 	}
 	redacted := out.String()
@@ -50,13 +110,39 @@ func TestCLISubcommands(t *testing.T) {
 	if code := run([]string{"check", "-"}, strings.NewReader(redacted), &out, &errBuf); code != 0 {
 		t.Fatalf("check redacted stdin failed (%d): %s", code, errBuf.String())
 	}
+	tmpOut := filepath.Join(t.TempDir(), "out.bai")
+	if code := run([]string{"redact", "-o", tmpOut, jpm}, strings.NewReader(""), &out, &errBuf); code != 0 {
+		t.Fatalf("redact -o failed (%d): %s", code, errBuf.String())
+	}
+	if b, err := os.ReadFile(tmpOut); err != nil || len(b) == 0 {
+		t.Fatalf("expected redacted file written: %v", err)
+	}
+	if code := run([]string{"redact", "-o", "/nonexistent_dir_xyz/out.bai", jpm}, strings.NewReader(""), &out, &errBuf); code != 2 {
+		t.Fatalf("expected exit 2 on unwritable -o, got %d", code)
+	}
+	if code := run([]string{"redact", "/nonexistent.bai"}, strings.NewReader(""), &out, &errBuf); code != 2 {
+		t.Fatalf("expected exit 2 on missing input, got %d", code)
+	}
+	if code := run([]string{"redact", "--badflag"}, strings.NewReader(""), &out, &errBuf); code != 2 {
+		t.Fatalf("expected exit 2 on bad flag, got %d", code)
+	}
 
-	// Preview must NOT emit normalized transactions.
+	// preview must NOT emit normalized transactions; test both text and --json
 	out.Reset()
 	if code := run([]string{"preview", "--json", jpm}, strings.NewReader(""), &out, &errBuf); code != 0 {
-		t.Fatalf("preview failed (%d)", code)
+		t.Fatalf("preview json failed (%d)", code)
 	}
 	if strings.Contains(out.String(), "\"transactions\"") || strings.Contains(out.String(), "ACME") {
 		t.Fatalf("preview leaked transaction or PII details: %s", out.String())
+	}
+	out.Reset()
+	if code := run([]string{"preview", mt}, strings.NewReader(""), &out, &errBuf); code != 0 || !strings.Contains(out.String(), "Checksums:") {
+		t.Fatalf("preview text failed (%d): %s", code, out.String())
+	}
+	if code := run([]string{"preview", "/nonexistent.bai"}, strings.NewReader(""), &out, &errBuf); code != 2 {
+		t.Fatalf("preview missing file exit=%d, want 2", code)
+	}
+	if code := run([]string{"preview", "--badflag"}, strings.NewReader(""), &out, &errBuf); code != 2 {
+		t.Fatalf("preview bad flag exit=%d, want 2", code)
 	}
 }
