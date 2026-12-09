@@ -34,6 +34,22 @@ OCI/DE/SHP/T/DE1234567890123
 SPH/EAW/SPX
 `
 
+const sampleValidFHL = `FHL/4
+MBI/176-12345675DXBLHR/T10K1250.50
+HBS/HAWB998811/DXBLHR/T10K1250.50/SLAC240/OPTICAL SCANNERS
+TXT/OPTICAL LASER SCANNERS
+HTS/901380
+OCI/DE/SHP/T/DE99887766
+SHP
+/OPTICS GMBH
+/RINGSTR 9
+/MUNICH/DE
+CNE
+/LONDON LABS LTD
+/22 FLEET ST
+/LONDON/GB
+`
+
 const sampleInvalidAWBFWB = `FWB/16
 176-12345679DXBLHR/T2K100
 RTD/1/P2/K120/CQ/W120/R3.00/T360.00
@@ -66,80 +82,284 @@ PX12
 SI LATE CARGO DOCS
 `
 
-func TestValidateAWBAndCompute(t *testing.T) {
-	chk, err := ComputeAWBCheckDigit("1234567")
-	if err != nil {
-		t.Fatalf("ComputeAWBCheckDigit error: %v", err)
-	}
-	if chk != '5' {
-		t.Fatalf("expected check digit '5', got %q", chk)
+func TestNormalizeLinesAndSplitMessagesEdgeCases(t *testing.T) {
+	raw := append([]byte{0xEF, 0xBB, 0xBF, 0x01, 0x02}, []byte("FWB/16  \r\n176-12345675DXBLHR/T1K10\t\r123\x00\x03")...)
+	lines := NormalizeLines(raw)
+	if len(lines) != 3 || lines[0] != "FWB/16" || lines[1] != "176-12345675DXBLHR/T1K10" || lines[2] != "123" {
+		t.Fatalf("unexpected normalized lines: %#v", lines)
 	}
 
-	awb, err := ValidateAWB("176-12345675")
-	if err != nil {
-		t.Fatalf("ValidateAWB error: %v", err)
+	// Split via ETX (0x03)
+	etxBatch := []byte("\xEF\xBB\xBF\x02" + sampleValidFWB + "\x03\n\x02" + sampleMVT + "\x03")
+	msgs := SplitMessages(etxBatch)
+	if len(msgs) != 2 {
+		t.Fatalf("expected 2 ETX-split messages, got %d", len(msgs))
 	}
-	if !awb.Valid || awb.Prefix != "176" || awb.AirlineName != "Emirates SkyCargo" {
-		t.Fatalf("unexpected AWB struct: %+v", awb)
+
+	// Split via ==, ====, NNNN and back-to-back bare headers without separators
+	sepBatch := strings.Join([]string{
+		"",
+		sampleValidFWB,
+		"====",
+		sampleValidFHL,
+		"NNNN",
+		sampleFSU,
+		"==",
+		sampleFFM,
+		sampleMVT, // back-to-back operational header without separator
+		"FFR/8\n176-12345675DXBLHR/T1K10\nFLT/EK001/09\nREF/BK1",
+		"LDM\nEK001/09.A6EEO.DXB\n-LHR.12/0/1/0.T1200",
+		"UCM\nEK001/09.A6EEO.DXB\nIN/AKE12345EK",
+	}, "\n")
+	msgs2 := SplitMessages([]byte(sepBatch))
+	if len(msgs2) != 8 {
+		t.Fatalf("expected 8 split messages, got %d", len(msgs2))
+	}
+	wantTypes := []string{"FWB", "FHL", "FSU", "FFM", "MVT", "FFR", "LDM", "UCM"}
+	for i, m := range msgs2 {
+		env, err := ParseEnvelope(m)
+		if err != nil {
+			t.Fatalf("msg %d ParseEnvelope failed: %v\n%s", i, err, string(m))
+		}
+		if env.MessageType != wantTypes[i] {
+			t.Fatalf("msg %d type=%q want %q", i, env.MessageType, wantTypes[i])
+		}
+	}
+
+	// Empty & whitespace only
+	if empty := SplitMessages([]byte("   \n\t\r\n")); len(empty) != 0 {
+		t.Fatalf("expected 0 messages for empty input, got %d", len(empty))
+	}
+}
+
+func TestParseEnvelopeHeadersSectionsAndAWBSkip(t *testing.T) {
+	if _, err := ParseEnvelope([]byte("   \r\n\t\n")); err != ErrEmptyMessage {
+		t.Fatalf("expected ErrEmptyMessage, got %v", err)
+	}
+	if _, err := ParseEnvelope([]byte("QK DXBFZEK\n.FRAFXLH 091230\n")); err != ErrUnknownMsgHeader {
+		t.Fatalf("expected ErrUnknownMsgHeader on header-only message, got %v", err)
+	}
+	if _, err := ParseEnvelope([]byte("UNKNOWN/9\nHELLO")); err != ErrUnknownMsgHeader {
+		t.Fatalf("expected ErrUnknownMsgHeader on unknown msg line, got %v", err)
+	}
+
+	// Multi-recipient Type B header without origin timestamp
+	rawNoTS := "QD DXBFZEK LHRFXLH\n.FRAFXLH\n\nFFA/4\n176-12345675DXBLHR/T1K10\n"
+	env, err := ParseEnvelope([]byte(rawNoTS))
+	if err != nil {
+		t.Fatalf("ParseEnvelope failed: %v", err)
+	}
+	if env.Header == nil || env.Header.Priority != "QD" || len(env.Header.Recipients) != 2 || env.Header.Origin != "FRAFXLH" || env.Header.OriginTimestamp != "" {
+		t.Fatalf("unexpected TypeB header: %+v", env.Header)
+	}
+
+	// Origin line without priority line
+	rawOrigOnly := ".DXBFZEK 091410\nMVT\nEK001/09.A6EEO.DXB\nED1400\nEA2105\nAA2100\nNI\nEO\nEB\nULD/AKE12345EK\nBULK\n-LHR\nCUSTOMLINE\n"
+	envOrig, err := ParseEnvelope([]byte(rawOrigOnly))
+	if err != nil {
+		t.Fatalf("ParseEnvelope origin-only failed: %v", err)
+	}
+	if envOrig.Header == nil || envOrig.Header.Origin != "DXBFZEK" || envOrig.Header.OriginTimestamp != "091410" {
+		t.Fatalf("unexpected origin-only header: %+v", envOrig.Header)
+	}
+	seenSections := map[string]bool{}
+	for _, ln := range envOrig.Lines {
+		seenSections[ln.Section] = true
+	}
+	for _, want := range []string{"ED", "EA", "AA", "NI", "EO", "EB", "ULD", "BULK", "DEST", "OP"} {
+		if !seenSections[want] {
+			t.Fatalf("expected MVT/OP section %s in %+v", want, seenSections)
+		}
+	}
+
+	// Ensure 11-digit codes inside AGT / OCI / SHP / CNE are NOT misidentified as AWB
+	skipAWB := "FWB/16\nSHP\n/17612345675 CORP\nAGT//17612345675\nOCI/DE/SHP/T/17612345675\n"
+	envSkip, err := ParseEnvelope([]byte(skipAWB))
+	if err != nil {
+		t.Fatalf("ParseEnvelope skipAWB failed: %v", err)
+	}
+	if envSkip.AWB != nil {
+		t.Fatalf("expected AWB inside SHP/AGT/OCI to be ignored, got %+v", envSkip.AWB)
+	}
+
+	// Non-tag fallback line branch in ParseEnvelope
+	nonTag := "FWB/16\nNO_SLASH_FIRST\n12345/FIELD\n"
+	envNonTag, err := ParseEnvelope([]byte(nonTag))
+	if err != nil {
+		t.Fatalf("ParseEnvelope nonTag failed: %v", err)
+	}
+	if len(envNonTag.Lines) != 3 || envNonTag.Lines[1].Section != "AWB" || envNonTag.Lines[2].Section != "12345" {
+		t.Fatalf("unexpected nonTag sections: %+v", envNonTag.Lines)
+	}
+}
+
+func TestValidateAWBAndComputeAllCases(t *testing.T) {
+	// All 7 Mod-7 remainders (0..6)
+	remainders := map[string]byte{
+		"0000000": '0',
+		"0000001": '1',
+		"0000002": '2',
+		"0000003": '3',
+		"0000004": '4',
+		"0000005": '5',
+		"0000006": '6',
+		"0000007": '0',
+	}
+	for serial, want := range remainders {
+		got, err := ComputeAWBCheckDigit(serial)
+		if err != nil || got != want {
+			t.Fatalf("ComputeAWBCheckDigit(%q) = %q, %v; want %q", serial, got, err, want)
+		}
+	}
+	for _, bad := range []string{"", "123456", "12345678", "123456a"} {
+		if _, err := ComputeAWBCheckDigit(bad); err == nil {
+			t.Fatalf("expected error for serial %q", bad)
+		}
+	}
+
+	awb, err := ValidateAWB(" 176 12345675\t")
+	if err != nil || !awb.Valid || awb.Prefix != "176" || awb.AirlineName != "Emirates SkyCargo" {
+		t.Fatalf("unexpected AWB struct: %+v err=%v", awb, err)
+	}
+
+	// Unknown prefix with valid check digit
+	unk, err := ValidateAWB("998-12345675")
+	if err != nil || !unk.Valid || unk.AirlineName != "" {
+		t.Fatalf("unexpected unknown-prefix AWB: %+v err=%v", unk, err)
 	}
 
 	bad, err := ValidateAWB("17612345679")
-	if err != nil {
-		t.Fatalf("ValidateAWB error on bad digit: %v", err)
+	if err != nil || bad.Valid {
+		t.Fatalf("expected invalid check digit for 17612345679, got %+v err=%v", bad, err)
 	}
-	if bad.Valid {
-		t.Fatalf("expected invalid check digit for 17612345679")
+
+	for _, malformed := range []string{"", "176-123", "abc-12345675", "176-123456750"} {
+		if _, err := ValidateAWB(malformed); err == nil {
+			t.Fatalf("expected ValidateAWB(%q) error", malformed)
+		}
 	}
 }
 
 func TestValidateULD(t *testing.T) {
-	if !ValidateULD("AKE12345EK") {
-		t.Fatalf("expected AKE12345EK to be valid")
+	for _, valid := range []string{"AKE12345EK", "ake 1234ek"[:3] + "1234EK", "PMC00123FX", "RAP12345LHR", "  pmc9999lh "} {
+		if !ValidateULD(valid) {
+			t.Fatalf("expected %q to be valid ULD", valid)
+		}
 	}
-	if !ValidateULD("PMC00123FX") {
-		t.Fatalf("expected PMC00123FX to be valid")
-	}
-	if ValidateULD("BADULD") {
-		t.Fatalf("expected BADULD to be invalid")
+	for _, invalid := range []string{"", "BADULD", "AK12345EK", "AKE123EK", "AKE123456EK9", "AKE12345$K"} {
+		if ValidateULD(invalid) {
+			t.Fatalf("expected %q to be invalid ULD", invalid)
+		}
 	}
 }
 
-func TestDecimalAndVolumetricInt64(t *testing.T) {
-	v, err := ParseDecimalInt64("1250.5", 2)
-	if err != nil || v != 125050 {
-		t.Fatalf("got %d, %v", v, err)
+func TestDecimalAndVolumetricInt64EdgeCases(t *testing.T) {
+	cases := []struct {
+		in    string
+		scale int
+		want  int64
+		fmt   string
+	}{
+		{"1250.5", 2, 125050, "1250.50"},
+		{"+42", 2, 4200, "42.00"},
+		{"-12.34", 2, -1234, "-12.34"},
+		{".5", 2, 50, "0.50"},
+		{"7.", 2, 700, "7.00"},
+		{"9.876", 2, 987, "9.87"},
+		{"15", 0, 15, "15"},
 	}
-	if got := FormatDecimalInt64(v, 2); got != "1250.50" {
-		t.Fatalf("got %q", got)
+	for _, tc := range cases {
+		v, err := ParseDecimalInt64(tc.in, tc.scale)
+		if err != nil || v != tc.want {
+			t.Fatalf("ParseDecimalInt64(%q, %d) = %d, %v; want %d", tc.in, tc.scale, v, err, tc.want)
+		}
+		if got := FormatDecimalInt64(v, tc.scale); got != tc.fmt {
+			t.Fatalf("FormatDecimalInt64(%d, %d) = %q; want %q", v, tc.scale, got, tc.fmt)
+		}
 	}
+
+	for _, bad := range []string{"", " ", "-", "+", "1.2.3", "12a.5", "99999999999999999999"} {
+		if _, err := ParseDecimalInt64(bad, 2); err == nil {
+			t.Fatalf("expected ParseDecimalInt64(%q) error", bad)
+		}
+	}
+
 	act, vol, chg := ChargeableWeightHundredthsKg(5000, [][3]int64{{100, 80, 60}}, []int64{1}, 6000)
-	// 100*80*60 / 6000 = 80.00 kg -> 8000 hundredths
 	if act != 5000 || vol != 8000 || chg != 8000 {
 		t.Fatalf("unexpected volumetric result: act=%d vol=%d chg=%d", act, vol, chg)
 	}
-	_, vol2, chg2 := ChargeableWeightHundredthsKg(1000, [][3]int64{{50, 40, 35}}, []int64{1}, 6000)
-	// 70000 / 6000 = 11.6666... kg -> 1167 hundredths -> rounds up to 12.00 kg = 1200
+	_, vol2, chg2 := ChargeableWeightHundredthsKg(1000, [][3]int64{{50, 40, 35}}, []int64{1}, 0) // divisor<=0 defaults to 6000
 	if vol2 != 1167 || chg2 != 1200 {
 		t.Fatalf("expected 1167/1200, got vol2=%d chg2=%d", vol2, chg2)
 	}
+	// Multi-dim with shorter pieces slice, actual weight winning, and 0 weight
+	_, vol3, chg3 := ChargeableWeightHundredthsKg(9510, [][3]int64{{20, 20, 20}, {10, 10, 10}}, []int64{2}, 6000)
+	if vol3 != 284 || chg3 != 9550 {
+		t.Fatalf("expected vol3=284 chg3=9550, got %d/%d", vol3, chg3)
+	}
+	if a0, v0, c0 := ChargeableWeightHundredthsKg(0, nil, nil, 6000); a0 != 0 || v0 != 0 || c0 != 0 {
+		t.Fatalf("expected zeros, got %d %d %d", a0, v0, c0)
+	}
 }
 
-func TestCheckValidFWB(t *testing.T) {
+func TestCheckValidAndErrorBranches(t *testing.T) {
 	rep, err := Check([]byte(sampleValidFWB))
-	if err != nil {
-		t.Fatalf("Check failed: %v", err)
+	if err != nil || !rep.OK || !rep.ICS2Ready {
+		t.Fatalf("Check FWB failed: err=%v rep=%+v", err, rep)
 	}
-	if !rep.OK {
-		t.Fatalf("expected OK=true, diagnostics=%+v", rep.Diagnostics)
+	if rep.WeightReconciled == nil || !*rep.WeightReconciled || rep.ChargeReconciled == nil || !*rep.ChargeReconciled {
+		t.Fatalf("expected weight and charge reconciliation: %+v", rep)
 	}
-	if !rep.ICS2Ready {
-		t.Fatalf("expected ICS2Ready=true, diagnostics=%+v", rep.Diagnostics)
+
+	// Valid FHL with HTS/, TXT/, OCI/, and HBS description
+	repFHL, err := Check([]byte(sampleValidFHL))
+	if err != nil || !repFHL.OK || !repFHL.ICS2Ready {
+		t.Fatalf("Check FHL failed: err=%v rep=%+v", err, repFHL)
 	}
-	if rep.WeightReconciled == nil || !*rep.WeightReconciled {
-		t.Fatalf("expected WeightReconciled=true")
+
+	// Error paths: >69 char line, missing AWB, invalid ULD in FFM, COL charge mismatch, FHL vague goods with punctuation
+	badOver69 := "FWB/16\n176-12345675DXBLHR/T2K100\nRTD/1/P2/K100/CQ/W100/R1.00/T100.00/NG/PRECISION OPTICAL SEMICONDUCTOR LITHOGRAPHY MODULES/NH/900190\nCOL/WT90.00\nOCI/DE/SHP/T/DE123\n"
+	repOver, err := Check([]byte(badOver69))
+	if err != nil || repOver.OK {
+		t.Fatalf("expected Check failure on charge mismatch, got err=%v rep=%+v", err, repOver)
 	}
-	if rep.ChargeReconciled == nil || !*rep.ChargeReconciled {
-		t.Fatalf("expected ChargeReconciled=true")
+	hasCode := func(r *CheckReport, code string) bool {
+		for _, d := range r.Diagnostics {
+			if d.Code == code {
+				return true
+			}
+		}
+		return false
+	}
+	if !hasCode(repOver, "WARN_LINE_OVER_69") || !hasCode(repOver, "ERR_CHARGE_MISMATCH") {
+		t.Fatalf("expected WARN_LINE_OVER_69 and ERR_CHARGE_MISMATCH, got %+v", repOver.Diagnostics)
+	}
+
+	missingAWB := "FSU/15\nRCS/09DEC1120/DXB/T1K10\n"
+	repNoAWB, err := Check([]byte(missingAWB))
+	if err != nil || repNoAWB.OK || !hasCode(repNoAWB, "ERR_MISSING_AWB") {
+		t.Fatalf("expected ERR_MISSING_AWB, got err=%v rep=%+v", err, repNoAWB)
+	}
+
+	badFFM := "FFM/8\n1/EK001/09DEC/DXB\nLHR\nULD/AKE123BAD\nULD/12345678\n"
+	repFFM, err := Check([]byte(badFFM))
+	if err != nil || repFFM.OK || !hasCode(repFFM, "ERR_INVALID_ULD") {
+		t.Fatalf("expected ERR_INVALID_ULD, got err=%v rep=%+v", err, repFFM)
+	}
+
+	vagueFHL := "FHL/4\nMBI/176-12345675DXBLHR/T1K10\nHBS/HWB1/DXBLHR/T1K10/SLAC1/PARTS.\nHTS/901380\nOCI/DE/SHP/T/DE123\n"
+	repVagueFHL, err := Check([]byte(vagueFHL))
+	if err != nil || repVagueFHL.OK || repVagueFHL.ICS2Ready || !hasCode(repVagueFHL, "ERR_ICS2_VAGUE_GOODS") {
+		t.Fatalf("expected ERR_ICS2_VAGUE_GOODS on FHL HBS, got err=%v rep=%+v", err, repVagueFHL)
+	}
+
+	// Clean MVT passes with OK=true and no FWB-specific ICS2 warnings
+	repMVT, err := Check([]byte(sampleMVT))
+	if err != nil || !repMVT.OK || len(repMVT.Diagnostics) != 0 {
+		t.Fatalf("expected clean MVT diagnostics, got err=%v rep=%+v", err, repMVT)
+	}
+	if _, err := Check([]byte("")); err == nil {
+		t.Fatal("expected error for empty Check input")
 	}
 }
 
@@ -165,64 +385,170 @@ func TestCheckCatchesErrorsAndICS2(t *testing.T) {
 	}
 }
 
-func TestSplitMessagesAndEnvelopes(t *testing.T) {
-	batch := sampleValidFWB + "\n=\n" + sampleFSU + "\n=\n" + sampleFFM + "\n=\n" + sampleMVT
-	msgs := SplitMessages([]byte(batch))
-	if len(msgs) != 4 {
-		t.Fatalf("expected 4 split messages, got %d", len(msgs))
+func TestRedactAllSectionsAndDeterminism(t *testing.T) {
+	complexFWB := strings.Join([]string{
+		"QK DXBFZEK",
+		".FRAFXLH 091230",
+		"",
+		"FWB/16",
+		"176-12345675DXBLHR/T10K1250.50",
+		"SHP/ACCT998877",
+		"/ACME EXPORTS GMBH",
+		"/INDUSTRIESTR 42",
+		"/FRANKFURT/DE",
+		"/99/PHONE12345",
+		"CNE",
+		"/AB123456",
+		"/THAMES IMPORTS LTD",
+		"/14 DOCKLANDS RD",
+		"/LONDON CITY",
+		"/EXTRA LINE",
+		"NFY",
+		"/NOTIFY CORP",
+		"AGT//20471230012",
+		"/GLOBAL FORWARDING",
+		"/FRANKFURT",
+		"RTD/1/P10/K1250.50/CQ/W1250.50/R2.00/T2501.00",
+		"/NG/COTTON KNIT T-SHIRTS",
+		"/NH/610910",
+		"PPD/WT2501.00/TX100.00",
+		"COL/OC50.00/OA25.00/CT2576.00",
+		"OCI/DE/SHP/T/DE1234567890123",
+	}, "\n")
+
+	r1, err := Redact([]byte(complexFWB))
+	if err != nil {
+		t.Fatalf("Redact 1 failed: %v", err)
 	}
-	wantTypes := []string{"FWB", "FSU", "FFM", "MVT"}
-	for i, m := range msgs {
-		env, err := ParseEnvelope(m)
-		if err != nil {
-			t.Fatalf("msg %d ParseEnvelope failed: %v", i, err)
+	r2, err := Redact([]byte(complexFWB))
+	if err != nil {
+		t.Fatalf("Redact 2 failed: %v", err)
+	}
+	if !bytes.Equal(r1, r2) {
+		t.Fatalf("Redact not deterministic:\n%s\nvs\n%s", string(r1), string(r2))
+	}
+	s := string(r1)
+	for _, secret := range []string{"ACME EXPORTS", "THAMES IMPORTS", "NOTIFY CORP", "GLOBAL FORWARDING", "998877", "20471230012", "2501.00", "2576.00", "DE1234567890123", "PHONE12345", "AB123456"} {
+		if strings.Contains(s, secret) {
+			t.Fatalf("redaction leaked sensitive value %q:\n%s", secret, s)
 		}
-		if env.MessageType != wantTypes[i] {
-			t.Fatalf("msg %d type=%q want %q", i, env.MessageType, wantTypes[i])
+	}
+	for _, kept := range []string{"R0.00", "T0.00", "WT0.00", "TX0.00", "OC0.00", "OA0.00", "CT0.00", "/REDACTED CITY/DE", "/REDACTED CITY", "/99/00000", "/REDACTED"} {
+		if !strings.Contains(s, kept) {
+			t.Fatalf("expected %q in redacted output:\n%s", kept, s)
 		}
+	}
+
+	rep, err := Check(r1)
+	if err != nil || !rep.OK || rep.AWB == nil || !rep.AWB.Valid {
+		t.Fatalf("expected valid Check after complex Redact: err=%v rep=%+v", err, rep)
+	}
+	if _, err := Redact([]byte("")); err == nil {
+		t.Fatal("expected error for empty Redact input")
 	}
 }
 
-func TestRedactPreservesValidity(t *testing.T) {
-	redacted, err := Redact([]byte(sampleValidFWB))
+func TestFormatWrap69AndHardWrap(t *testing.T) {
+	// Plain normalization without wrapping (empty lines dropped, CRLF -> LF)
+	unwrapped, err := Format([]byte("FWB/16\r\n\r\n176-12345675DXBLHR/T1K10\r\n"), false)
 	if err != nil {
-		t.Fatalf("Redact failed: %v", err)
+		t.Fatalf("Format(false) failed: %v", err)
 	}
-	s := string(redacted)
-	if strings.Contains(s, "ACME EXPORTS") || strings.Contains(s, "THAMES IMPORTS") || strings.Contains(s, "2501.00") || strings.Contains(s, "DE1234567890123") {
-		t.Fatalf("redaction leaked sensitive value:\n%s", s)
+	if strings.Contains(string(unwrapped), "\r") || strings.Contains(string(unwrapped), "\n\n") {
+		t.Fatalf("unexpected CRLF or blank line: %q", string(unwrapped))
 	}
-	rep, err := Check(redacted)
-	if err != nil {
-		t.Fatalf("Check after Redact failed: %v", err)
-	}
-	if rep.AWB == nil || !rep.AWB.Valid {
-		t.Fatalf("expected valid Mod-7 AWB after redaction, got %+v", rep.AWB)
-	}
-	if !rep.OK {
-		t.Fatalf("expected redacted message to pass Check: %+v", rep.Diagnostics)
-	}
-}
 
-func TestFormatWrap69(t *testing.T) {
-	long := "FWB/16\n176-12345675DXBLHR/T1K10\nRTD/1/P1/K10/CQ/W10/R1.00/T10.00/NG/PRECISION OPTICAL SEMICONDUCTOR LITHOGRAPHY MODULES\n"
+	// Slash wrap + token longer than 69 chars without any '/'
+	longToken := strings.Repeat("X", 85)
+	long := "FWB/16\n176-12345675DXBLHR/T1K10\nRTD/1/P1/K10/CQ/W10/R1.00/T10.00/NG/PRECISION OPTICAL SEMICONDUCTOR LITHOGRAPHY MODULES/" + longToken + "\n"
 	out, err := Format([]byte(long), true)
 	if err != nil {
-		t.Fatalf("Format error: %v", err)
+		t.Fatalf("Format(true) error: %v", err)
 	}
 	for _, ln := range bytes.Split(bytes.TrimSpace(out), []byte("\n")) {
 		if len(ln) > 69 {
 			t.Fatalf("line exceeds 69 chars after wrap: %d (%s)", len(ln), string(ln))
 		}
 	}
+	if _, err := Format([]byte(""), true); err == nil {
+		t.Fatal("expected error for empty Format input")
+	}
 }
 
-func TestExplainDictionaries(t *testing.T) {
-	cases := []string{"176", "176-12345675", "FDCA", "ELI", "AKE", "AKE12345EK", "21", "RCS", "RA"}
-	for _, q := range cases {
-		res := Explain(q)
-		if len(res) == 0 {
-			t.Fatalf("Explain(%q) returned 0 entries", q)
+func TestExplainAndAllDictionaryInvariants(t *testing.T) {
+	if got := Explain("   "); len(got) != 0 {
+		t.Fatalf("expected empty Explain for whitespace, got %+v", got)
+	}
+	if got := Explain("ZZZZZZ"); len(got) != 0 {
+		t.Fatalf("expected empty Explain for unknown code, got %+v", got)
+	}
+	// Invalid Mod-7 AWB & unknown prefix AWB
+	badAWB := Explain("998-12345679")
+	if len(badAWB) != 1 || badAWB[0].Category != "AWB" || badAWB[0].Name != "Unknown IATA Airline Prefix" || badAWB[0].Extra["valid"] != "false" {
+		t.Fatalf("unexpected invalid AWB Explain: %+v", badAWB)
+	}
+
+	// Multi-category hit ("01" is not a 3-digit prefix, check "176-12345675" and full dictionaries)
+	for code, name := range AirlinePrefixes {
+		if len(code) != 3 || !isAllDigits(code) || name == "" {
+			t.Fatalf("bad AirlinePrefix entry %q=%q", code, name)
 		}
+		if res := Explain(code); len(res) == 0 {
+			t.Fatalf("Explain(%q) missed AirlinePrefix", code)
+		}
+	}
+	for code, v := range FSUStatuses {
+		if len(code) != 3 || v[0] == "" || v[1] == "" {
+			t.Fatalf("bad FSUStatus %q=%v", code, v)
+		}
+		if res := Explain(code); len(res) == 0 {
+			t.Fatalf("Explain(%q) missed FSUStatus", code)
+		}
+	}
+	for code, v := range FSUDiscrepancies {
+		if len(code) != 4 || v[0] == "" || v[1] == "" {
+			t.Fatalf("bad FSUDiscrepancy %q=%v", code, v)
+		}
+		if res := Explain(code); len(res) == 0 {
+			t.Fatalf("Explain(%q) missed FSUDiscrepancy", code)
+		}
+	}
+	for code, v := range SpecialHandlingCodes {
+		if len(code) != 3 || v[0] == "" || v[1] == "" {
+			t.Fatalf("bad SHC %q=%v", code, v)
+		}
+		if res := Explain(code); len(res) == 0 {
+			t.Fatalf("Explain(%q) missed SHC", code)
+		}
+	}
+	for code, v := range ULDCodes {
+		if len(code) != 3 || v[0] == "" || v[1] == "" {
+			t.Fatalf("bad ULD %q=%v", code, v)
+		}
+		if res := Explain(code); len(res) == 0 {
+			t.Fatalf("Explain(%q) missed ULD prefix", code)
+		}
+		if resFull := Explain(code + "12345EK"); len(resFull) == 0 {
+			t.Fatalf("Explain(%q) missed full ULD ID", code+"12345EK")
+		}
+	}
+	for code, v := range OCICodes {
+		if len(code) < 1 || v[0] == "" || v[1] == "" {
+			t.Fatalf("bad OCI %q=%v", code, v)
+		}
+		if res := Explain(code); len(res) == 0 {
+			t.Fatalf("Explain(%q) missed OCI", code)
+		}
+	}
+	for code, v := range MVTDelayCodes {
+		if len(code) != 2 || !isAllDigits(code) || v[0] == "" || v[1] == "" {
+			t.Fatalf("bad MVTDelayCode %q=%v", code, v)
+		}
+		if res := Explain(code); len(res) == 0 {
+			t.Fatalf("Explain(%q) missed MVT delay", code)
+		}
+	}
+	if len(ICS2VagueDescriptions) == 0 {
+		t.Fatal("expected non-empty ICS2VagueDescriptions")
 	}
 }

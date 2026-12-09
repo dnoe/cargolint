@@ -1,5 +1,7 @@
 # cargolint
 
+[![CI](https://github.com/dnoe/cargolint/actions/workflows/ci.yml/badge.svg)](https://github.com/dnoe/cargolint/actions/workflows/ci.yml)
+
 Zero-dependency Go library, CLI, and MCP server for **IATA Cargo-IMP** (`FWB`, `FHL`, `FSU`, `FFM`, `FFR`, `FFA`) and air-ops Type B (`MVT`, `LDM`, `UCM`) messages.
 
 - **Offline linting (`check`):** Validates Type B framing, 69-char teletype line limits, AWB Mod-7 check digits, ULD IDs, `int64` weight & charge reconciliation, and **EU ICS2 / US ACAS readiness** (vague goods descriptions, HS-6, and `OCI` tags).
@@ -33,6 +35,15 @@ cargolint awb 176-12345675
 cargolint explain FDCA
 cargolint redact sample.fwb | cargolint check -
 cargolint mcp
+```
+
+## Testing & Fuzzing
+
+```sh
+go test -count=1 -race -cover ./...
+go test -fuzz=FuzzParseEnvelope -fuzztime=10s ./pkg/cimp
+go test -fuzz=FuzzRedact -fuzztime=10s ./pkg/cimp
+go test -bench=. ./pkg/cimp
 ```
 
 ## License
