@@ -15,7 +15,7 @@ import (
 	"github.com/dnoe/r88lint/pkg/redact"
 )
 
-const version = "0.1.0"
+var version = "0.1.0"
 
 var maxInputBytes int64 = 64 * 1024 * 1024
 

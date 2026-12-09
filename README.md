@@ -3,6 +3,7 @@
 Zero-dependency, zero-float (`int64` minor units) structural linter, mathematical checksum verifier, 3-digit BAI2 type code dictionary, and checksum-preserving PII redactor for **BAI2** and **SWIFT MT940** bank statements.
 
 [![CI](https://github.com/dnoe/r88lint/actions/workflows/ci.yml/badge.svg)](https://github.com/dnoe/r88lint/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/dnoe/r88lint)](https://github.com/dnoe/r88lint/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 * **Zero float arithmetic:** Every monetary value is parsed, summed, and audited strictly as `int64` minor units.
@@ -15,6 +16,19 @@ Zero-dependency, zero-float (`int64` minor units) structural linter, mathematica
 ---
 
 ## Install
+
+### Prebuilt Static Binaries
+
+Download standalone `CGO_ENABLED=0` archives (`linux`, `darwin`, `windows` for `amd64` and `arm64`) and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/dnoe/r88lint/releases):
+
+```bash
+# Example: macOS Apple Silicon (verify checksum via SHA256SUMS.txt)
+curl -fsSLO https://github.com/dnoe/r88lint/releases/latest/download/r88lint_v0.1.0_darwin_arm64.tar.gz
+tar -xzf r88lint_v0.1.0_darwin_arm64.tar.gz r88lint
+./r88lint version
+```
+
+Or build from source with Go 1.23+:
 
 ```bash
 go install github.com/dnoe/r88lint/cmd/r88lint@latest
