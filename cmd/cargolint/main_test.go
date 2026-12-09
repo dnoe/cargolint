@@ -409,11 +409,38 @@ func TestCLIMCPAllToolsAndErrors(t *testing.T) {
 		t.Fatalf("expected 18 JSON-RPC responses, got %d:\n%s", len(lines), out.String())
 	}
 
-	if !strings.Contains(lines[0], `-32700`) || !strings.Contains(lines[4], `-32601`) || !strings.Contains(lines[5], `-32602`) {
-		t.Fatalf("expected JSON-RPC error codes -32700, -32601, -32602 in:\n%s\n%s\n%s", lines[0], lines[4], lines[5])
+	if !strings.Contains(lines[0], `-32700`) || !strings.Contains(lines[0], `"id":null`) || !strings.Contains(lines[4], `-32601`) || !strings.Contains(lines[5], `-32602`) {
+		t.Fatalf("expected JSON-RPC error codes -32700 (with id:null), -32601, -32602 in:\n%s\n%s\n%s", lines[0], lines[4], lines[5])
 	}
 	if !strings.Contains(lines[3], `"cargohook_generate"`) || !strings.Contains(lines[8], "Emirates SkyCargo") || !strings.Contains(lines[14], `/v1/convert`) || !strings.Contains(lines[16], `/v1/generate`) {
 		t.Fatalf("unexpected MCP tool outputs:\n%s\n%s\n%s\n%s", lines[3], lines[8], lines[14], lines[16])
+	}
+
+	// NIT-424: JSON-RPC 2.0 invalid requests (-32600), null id, notifications/*, and batch arrays
+	edgeReqs := []string{
+		`{}`,
+		`{"jsonrpc":"1.0","id":99,"method":"ping"}`,
+		`{"jsonrpc":"2.0","id":null,"method":"ping"}`,
+		`{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":1}}`,
+		`[]`,
+		`[bad`,
+		`[123, {"jsonrpc":"2.0","method":"notifications/initialized"}, {"jsonrpc":"2.0","id":"b1","method":"ping"}]`,
+		`[{"jsonrpc":"2.0","method":"notifications/initialized"}]`,
+		`"primitive"`,
+	}
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{"mcp"}, strings.NewReader(strings.Join(edgeReqs, "\n")+"\n"), &out, &errBuf, srv.Client()); code != 0 {
+		t.Fatalf("mcp edge cases exited %d: %s", code, errBuf.String())
+	}
+	edgeLines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(edgeLines) != 7 {
+		t.Fatalf("expected 7 edge JSON-RPC responses (notifications suppressed), got %d:\n%s", len(edgeLines), out.String())
+	}
+	for i, want := range []string{`-32600`, `"id":99`, `"id":null`, `-32600`, `-32700`, `"id":"b1"`, `-32600`} {
+		if !strings.Contains(edgeLines[i], want) {
+			t.Fatalf("edge response %d missing %q: %s", i, want, edgeLines[i])
+		}
 	}
 
 	// Missing CARGOHOOK_API_KEY and API failure inside executeMCPTool

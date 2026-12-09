@@ -552,3 +552,168 @@ func TestExplainAndAllDictionaryInvariants(t *testing.T) {
 		t.Fatal("expected non-empty ICS2VagueDescriptions")
 	}
 }
+
+func TestProtocolAuditRegressionsCIMP(t *testing.T) {
+	// NIT-421: RTD continuations (/ND/K120.0/... and /NG/VALVES/P100/T500) must not corrupt weight/charge sums,
+	// and mixed K vs L units must emit ERR_WEIGHT_UNIT_MISMATCH.
+	fwbRTDCont := strings.Join([]string{
+		"FWB/16",
+		"176-12345675DXBLHR/T10K1250.50",
+		"RTD/1/P10/K1250.50/CQ/W1250.50/R2.00/T2501.00",
+		"/NG/INDUSTRIAL VALVES/P100/T500",
+		"/NH/848180",
+		"/ND/K120.0/CMT100-80-60/10",
+		"PPD/WT2501.00",
+		"OCI/DE/SHP/T/DE1234567890",
+	}, "\n")
+	repCont, err := Check([]byte(fwbRTDCont))
+	if err != nil || !repCont.OK || !repCont.ICS2Ready {
+		t.Fatalf("expected clean Check on RTD continuation with /ND/K... and /NG/.../P100/T500, got err=%v rep=%+v", err, repCont)
+	}
+
+	mixedUnitsFWB := strings.Join([]string{
+		"FWB/16",
+		"176-12345675DXBLHR/T10K100.00",
+		"RTD/1/P10/L100.00/CQ/W100.00/R2.00/T200.00",
+		"/NG/COTTON KNIT T-SHIRTS",
+		"/NH/610910",
+		"PPD/WT200.00",
+		"OCI/DE/SHP/T/DE1234567890",
+	}, "\n")
+	repMixed, err := Check([]byte(mixedUnitsFWB))
+	if err != nil || repMixed.OK {
+		t.Fatalf("expected ERR_WEIGHT_UNIT_MISMATCH on K vs L FWB, got err=%v rep=%+v", err, repMixed)
+	}
+	foundUnitErr := false
+	for _, d := range repMixed.Diagnostics {
+		if d.Code == "ERR_WEIGHT_UNIT_MISMATCH" {
+			foundUnitErr = true
+		}
+	}
+	if !foundUnitErr {
+		t.Fatalf("missing ERR_WEIGHT_UNIT_MISMATCH in %+v", repMixed.Diagnostics)
+	}
+
+	// NIT-422: Multi-line SITA/ARINC Type B recipient blocks (7-8 char), ZCZC/NNNN framing, .ORIGIN CSN/double-sig,
+	// and segment-aware Format(wrap69=true) preserving /NG/ tags and Type B recipient lines.
+	sitaFramed := strings.Join([]string{
+		"ZCZC ABC0123 091230",
+		"QK FRAFXLH LHRFMBW DXBFMEKX JFKFMAA",
+		"SINFSQXX HKGFMCX NRTFMJL ICNFMKE",
+		"SYDFMQF MELFMQF",
+		".FRAFXLH 091230/0042 ABI",
+		"FWB/16",
+		"176-12345675DXBLHR/T10K1250.50",
+		"RTD/1/P10/K1250.50/CQ/W1250.50/R2.00/T2501.00/NG/PRECISION OPTICAL SEMICONDUCTOR LITHOGRAPHY MODULES FOR CLEANROOM WAFER STEPPERS",
+		"/NH/901380",
+		"TXT/ADDITIONAL PACKAGING NOTES FOR TEMPERATURE CONTROLLED CLEANROOM TRANSPORT CONTAINERS",
+		"OSI/PLEASE NOTIFY RECEIVING DOCK SUPERVISOR AT GATE 14 UPON FLIGHT ARRIVAL IN LONDON",
+		"PPD/WT2501.00",
+		"OCI/DE/SHP/T/DE1234567890",
+		"NNNN",
+	}, "\n")
+	envSita, err := ParseEnvelope([]byte(sitaFramed))
+	if err != nil {
+		t.Fatalf("ParseEnvelope failed on multi-line SITA framed FWB: %v", err)
+	}
+	if envSita.Header == nil || len(envSita.Header.Recipients) != 10 || envSita.Header.Origin != "FRAFXLH" || envSita.Header.OriginTimestamp != "091230" {
+		t.Fatalf("unexpected multi-line SITA header: %+v", envSita.Header)
+	}
+	longRecipHdr := "QK FRAFXLH LHRFMBW DXBFMEKX JFKFMAA SINFSQXX HKGFMCX NRTFMJL ICNFMKE SYDFMQF MELFMQF\n.FRAFXLH/99 091230\n" +
+		"FWB/16\n176-12345675DXBLHR/T10K1250.50\n" +
+		"RTD/1/P10/K1250.50/CQ/W1250.50/R2.00/T2501.00/NG/PRECISION OPTICAL SEMICONDUCTOR LITHOGRAPHY MODULES FOR CLEANROOM WAFER STEPPERS\n" +
+		"/NC/CONSOLIDATED TECHNICAL SUBASSEMBLIES FOR SEMICONDUCTOR WAFER ALIGNMENT SYSTEMS\n" +
+		"TXT/ADDITIONAL PACKAGING NOTES FOR TEMPERATURE CONTROLLED CLEANROOM TRANSPORT CONTAINERS\n" +
+		"OSI/PLEASE NOTIFY RECEIVING DOCK SUPERVISOR AT GATE 14 UPON FLIGHT ARRIVAL IN LONDON\n" +
+		"/NH/901380\nPPD/WT2501.00\nOCI/DE/SHP/T/DE1234567890\n"
+	wrappedSita, err := Format([]byte(longRecipHdr), true)
+	if err != nil {
+		t.Fatalf("Format(wrap69) failed on long SITA FWB: %v", err)
+	}
+	for _, ln := range strings.Split(strings.TrimSpace(string(wrappedSita)), "\n") {
+		if len(ln) > 69 {
+			t.Fatalf("wrapped line >69: %d %q", len(ln), ln)
+		}
+	}
+	if !strings.Contains(string(wrappedSita), "\n/NG/FOR CLEANROOM") && !strings.Contains(string(wrappedSita), "/NG/PRECISION") {
+		t.Fatalf("expected /NG/ continuation tag preserved in wrapped output:\n%s", string(wrappedSita))
+	}
+	repWrapped, err := Check(wrappedSita)
+	if err != nil || !repWrapped.OK {
+		t.Fatalf("expected wrapped SITA FWB to pass Check(), got err=%v rep=%+v\n%s", err, repWrapped, string(wrappedSita))
+	}
+
+	// ZCZC-only input should return ErrUnknownMsgHeader, not panic.
+	if _, err := ParseEnvelope([]byte("ZCZC\nNNNN\n")); err != ErrUnknownMsgHeader {
+		t.Fatalf("expected ErrUnknownMsgHeader on ZCZC/NNNN-only input, got %v", err)
+	}
+	// ZCZC multi-message batch split
+	zczcBatch := sitaFramed + "\n" + "ZCZC DEF0456\nMVT\nEK001/09.A6EEO.DXB\nAD1430/1445 EA2105 LHR\nNNNN\n"
+	if split := SplitMessages([]byte(zczcBatch)); len(split) != 2 {
+		t.Fatalf("expected 2 ZCZC-split messages, got %d", len(split))
+	}
+
+	// NIT-423: EU ICS2 qualified stop-phrases vs Master FWB consolidation warning, plus unhyphenated AWB/HAWB/CVD/OSI Redact().
+	consolFWB := strings.Join([]string{
+		"FWB/16",
+		"17612345675DXBLHR/T10K1250.50",
+		"CVD/EUR//PP/PP/25000.00/25000.00/500.00",
+		"RTD/1/P10/K1250.50/CQ/W1250.50/R2.00/T2501.00",
+		"/NC/CONSOLIDATION",
+		"PPD/WT2501.00",
+		"OCI/DE/SHP/T/DE1234567890",
+		"OSI/CTC ALICE SMITH +49-69-5550199",
+		"/CALL ON ARRIVAL",
+		"SSR/KEEP COOL CONTACT BOB +44-20-79460011",
+	}, "\n")
+	repConsol, err := Check([]byte(consolFWB))
+	if err != nil || !repConsol.OK || repConsol.ICS2Ready {
+		t.Fatalf("expected Master FWB consolidation to keep OK=true and ICS2Ready=false, got err=%v rep=%+v", err, repConsol)
+	}
+	foundConsolWarn := false
+	for _, d := range repConsol.Diagnostics {
+		if d.Code == "WARN_ICS2_CONSOLIDATION_REQUIRES_FHL" {
+			foundConsolWarn = true
+		}
+	}
+	if !foundConsolWarn {
+		t.Fatalf("expected WARN_ICS2_CONSOLIDATION_REQUIRES_FHL in %+v", repConsol.Diagnostics)
+	}
+
+	for _, phrase := range []string{
+		"GENERAL CARGO AS PER INVOICE",
+		"SAID TO CONTAIN APPAREL",
+		"SPARE PARTS FOR AIRCRAFT",
+		"STC ELECTRONICS",
+	} {
+		if !isVagueGoodsDescription(phrase) {
+			t.Fatalf("expected qualified ICS2 phrase %q to be detected as vague", phrase)
+		}
+	}
+
+	redConsol, err := Redact([]byte(consolFWB))
+	if err != nil {
+		t.Fatalf("Redact consolFWB failed: %v", err)
+	}
+	redStr := string(redConsol)
+	for _, leaked := range []string{"17612345675", "25000.00", "500.00", "ALICE SMITH", "5550199", "BOB", "79460011"} {
+		if strings.Contains(redStr, leaked) {
+			t.Fatalf("Redact leaked %q in:\n%s", leaked, redStr)
+		}
+	}
+	if !strings.Contains(redStr, "CVD/EUR//PP/PP/NVD/NCV/XXX") {
+		t.Fatalf("expected CVD values masked to NVD/NCV/XXX, got:\n%s", redStr)
+	}
+
+	fhlSpaceAWB := "FHL/4\nMBI/176 12345675DXBLHR/T10K1250.50\nHBS/SECRET-HAWB-99/DXBLHR/10/K1250.50/240\nTXT/OPTICAL LASER SCANNERS\nHTS/901380\nOCI/DE/SHP/T/DE99887766\n"
+	redFHL, err := Redact([]byte(fhlSpaceAWB))
+	if err != nil {
+		t.Fatalf("Redact FHL failed: %v", err)
+	}
+	if strings.Contains(string(redFHL), "12345675") || strings.Contains(string(redFHL), "SECRET-HAWB-99") {
+		t.Fatalf("Redact FHL leaked space-AWB or HAWB:\n%s", string(redFHL))
+	}
+	if repRedFHL, err := Check(redFHL); err != nil || !repRedFHL.OK {
+		t.Fatalf("redacted FHL failed Check: err=%v rep=%+v", err, repRedFHL)
+	}
+}

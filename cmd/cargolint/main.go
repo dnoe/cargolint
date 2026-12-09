@@ -17,7 +17,7 @@ import (
 )
 
 var (
-	version = "0.1.0"
+	version = "0.1.2"
 	commit  = "dev"
 )
 
@@ -437,7 +437,7 @@ type rpcRequest struct {
 
 type rpcResponse struct {
 	JSONRPC string          `json:"jsonrpc"`
-	ID      json.RawMessage `json:"id,omitempty"`
+	ID      json.RawMessage `json:"id"`
 	Result  any             `json:"result,omitempty"`
 	Error   *rpcError       `json:"error,omitempty"`
 }
@@ -447,7 +447,52 @@ type rpcError struct {
 	Message string `json:"message"`
 }
 
-func cmdMCP(stdin io.Reader, stdout, stderr io.Writer, client *http.Client) int {
+func normRPCID(raw json.RawMessage) json.RawMessage {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 {
+		return json.RawMessage("null")
+	}
+	return trimmed
+}
+
+func evalMCPItem(rawObj json.RawMessage, client *http.Client) (*rpcResponse, bool) {
+	trimmed := bytes.TrimSpace(rawObj)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		resp := rpcResponse{
+			JSONRPC: "2.0",
+			ID:      json.RawMessage("null"),
+			Error:   &rpcError{Code: -32600, Message: "invalid request"},
+		}
+		return &resp, true
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(trimmed, &fields); err != nil {
+		resp := rpcResponse{
+			JSONRPC: "2.0",
+			ID:      json.RawMessage("null"),
+			Error:   &rpcError{Code: -32700, Message: "parse error"},
+		}
+		return &resp, true
+	}
+	_, hasID := fields["id"]
+	var req rpcRequest
+	if err := json.Unmarshal(trimmed, &req); err != nil || req.JSONRPC != "2.0" || strings.TrimSpace(req.Method) == "" {
+		resp := rpcResponse{
+			JSONRPC: "2.0",
+			ID:      normRPCID(fields["id"]),
+			Error:   &rpcError{Code: -32600, Message: "invalid request"},
+		}
+		return &resp, true
+	}
+	if !hasID || req.Method == "notifications/initialized" || strings.HasPrefix(req.Method, "notifications/") {
+		return nil, false
+	}
+	resp := handleMCPRequest(req, client)
+	resp.ID = normRPCID(req.ID)
+	return &resp, true
+}
+
+func cmdMCP(stdin io.Reader, stdout io.Writer, stderr io.Writer, client *http.Client) int {
 	if client == nil {
 		client = &http.Client{Timeout: 15 * time.Second}
 	}
@@ -460,18 +505,47 @@ func cmdMCP(stdin io.Reader, stdout, stderr io.Writer, client *http.Client) int 
 		if len(line) == 0 {
 			continue
 		}
-		var req rpcRequest
-		if err := json.Unmarshal(line, &req); err != nil {
+		if line[0] == '[' {
+			var batch []json.RawMessage
+			if err := json.Unmarshal(line, &batch); err != nil {
+				_ = enc.Encode(rpcResponse{
+					JSONRPC: "2.0",
+					ID:      json.RawMessage("null"),
+					Error:   &rpcError{Code: -32700, Message: "parse error"},
+				})
+				continue
+			}
+			if len(batch) == 0 {
+				_ = enc.Encode(rpcResponse{
+					JSONRPC: "2.0",
+					ID:      json.RawMessage("null"),
+					Error:   &rpcError{Code: -32600, Message: "invalid request"},
+				})
+				continue
+			}
+			var resps []rpcResponse
+			for _, item := range batch {
+				if r, ok := evalMCPItem(item, client); ok && r != nil {
+					resps = append(resps, *r)
+				}
+			}
+			if len(resps) > 0 {
+				_ = enc.Encode(resps)
+			}
+			continue
+		}
+		var probe any
+		if err := json.Unmarshal(line, &probe); err != nil {
 			_ = enc.Encode(rpcResponse{
 				JSONRPC: "2.0",
+				ID:      json.RawMessage("null"),
 				Error:   &rpcError{Code: -32700, Message: "parse error"},
 			})
 			continue
 		}
-		if req.Method == "notifications/initialized" || len(req.ID) == 0 {
-			continue
+		if resp, ok := evalMCPItem(json.RawMessage(line), client); ok && resp != nil {
+			_ = enc.Encode(*resp)
 		}
-		_ = enc.Encode(handleMCPRequest(req, client))
 	}
 	if err := scanner.Err(); err != nil && !errors.Is(err, io.EOF) {
 		fmt.Fprintf(stderr, "mcp stdin error: %v\n", err)

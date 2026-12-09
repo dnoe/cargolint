@@ -9,42 +9,145 @@ func Format(raw []byte, wrap69 bool) ([]byte, error) {
 	}
 	lines := NormalizeLines(raw)
 	out := make([]string, 0, len(lines))
+	inHeaderAddrs := false
+	seenBody := false
+
 	for _, ln := range lines {
-		if ln == "" {
+		trimmed := strings.TrimSpace(ln)
+		if trimmed == "" {
 			continue
+		}
+		if !seenBody {
+			if reTypeBPrio.MatchString(trimmed) {
+				inHeaderAddrs = true
+			} else if strings.HasPrefix(trimmed, ".") || isMsgStartLine(trimmed) {
+				inHeaderAddrs = false
+				if isMsgStartLine(trimmed) {
+					seenBody = true
+				}
+			}
 		}
 		if !wrap69 || len(ln) <= 69 {
 			out = append(out, ln)
 			continue
 		}
-		wrapped := wrapLine69(ln)
-		out = append(out, wrapped...)
+		if inHeaderAddrs {
+			out = append(out, wrapTypeBAddressLine69(trimmed)...)
+			continue
+		}
+		out = append(out, wrapLine69(ln)...)
 	}
 	return []byte(strings.Join(out, "\n") + "\n"), nil
+}
+
+// wrapTypeBAddressLine69 wraps space-separated SITA/ARINC Type B recipient address lines at <= 69 chars
+// without injecting Cargo-IMP '/' continuation prefixes.
+func wrapTypeBAddressLine69(ln string) []string {
+	toks := strings.Fields(ln)
+	if len(toks) == 0 {
+		return nil
+	}
+	var res []string
+	cur := toks[0]
+	for _, tok := range toks[1:] {
+		if len(cur)+1+len(tok) <= 69 {
+			cur += " " + tok
+		} else {
+			res = append(res, cur)
+			cur = tok
+		}
+	}
+	if cur != "" {
+		res = append(res, cur)
+	}
+	return res
 }
 
 func wrapLine69(ln string) []string {
 	var res []string
 	rem := ln
-	first := true
 	for len(rem) > 69 {
-		cut := strings.LastIndex(rem[:69], "/")
-		if cut <= 1 {
-			cut = 69
+		// 1. If this segment is already a tagged RTD free-text subfield (/NG/<text> or /NC/<text>)
+		//    with no other subfield slashes, wrap on whitespace preserving the /NG/ or /NC/ tag.
+		if prefix, ok := freeTextSubfieldPrefix(rem); ok && strings.IndexByte(rem[len(prefix):], '/') < 0 {
+			body := rem[len(prefix):]
+			maxBody := 69 - len(prefix)
+			cut := strings.LastIndexByte(body[:maxBody+1], ' ')
+			if cut <= 0 {
+				cut = maxBody
+			}
+			res = append(res, prefix+strings.TrimRight(body[:cut], " "))
+			rest := strings.TrimLeft(body[cut:], " ")
+			if rest == "" {
+				rem = ""
+				break
+			}
+			rem = prefix + rest
+			continue
 		}
-		res = append(res, rem[:cut])
-		rest := rem[cut:]
+
+		// 2. Prefer splitting at a '/' subfield boundary at or before column 69.
+		//    Special case: if cutting immediately after '/NG' or '/NC' would orphan the tag from its value,
+		//    cut before '/NG/' or '/NC/' instead so the tag stays attached to its text on the next line.
+		windowEnd := 70
+		if windowEnd > len(rem) {
+			windowEnd = len(rem)
+		}
+		cut := strings.LastIndexByte(rem[:windowEnd], '/')
+		if cut >= 3 && (rem[cut-3:cut] == "/NG" || rem[cut-3:cut] == "/NC") {
+			cut = cut - 3
+		}
+
+		if cut > 1 {
+			res = append(res, rem[:cut])
+			rest := rem[cut:]
+			if !strings.HasPrefix(rest, "/") {
+				rest = "/" + rest
+			}
+			rem = rest
+			continue
+		}
+
+		// 3. Free-text line without '/' boundaries (e.g. OSI/..., SSR/..., TXT/..., or /<party/free text>):
+		//    prefer breaking on a word boundary (space) before falling back to hard column-69 cut.
+		contPrefix := "/"
+		startIdx := 0
+		if strings.HasPrefix(rem, "TXT/") {
+			contPrefix = "TXT/"
+			startIdx = 4
+		}
+		spaceCut := strings.LastIndexByte(rem[:windowEnd], ' ')
+		if spaceCut > startIdx+1 {
+			res = append(res, strings.TrimRight(rem[:spaceCut], " "))
+			rest := strings.TrimLeft(rem[spaceCut:], " ")
+			if rest == "" {
+				rem = ""
+				break
+			}
+			rem = contPrefix + rest
+			continue
+		}
+
+		// 4. Unbroken single token >69 chars: hard-wrap at 69 chars to guarantee Type B column limit.
+		res = append(res, rem[:69])
+		rest := rem[69:]
 		if !strings.HasPrefix(rest, "/") {
 			rest = "/" + rest
 		}
-		if !first && !strings.HasPrefix(rest, "/") {
-			rest = "/" + rest
-		}
 		rem = rest
-		first = false
 	}
 	if rem != "" {
 		res = append(res, rem)
 	}
 	return res
+}
+
+func freeTextSubfieldPrefix(s string) (string, bool) {
+	if strings.HasPrefix(s, "/NG/") {
+		return "/NG/", true
+	}
+	if strings.HasPrefix(s, "/NC/") {
+		return "/NC/", true
+	}
+	return "", false
 }

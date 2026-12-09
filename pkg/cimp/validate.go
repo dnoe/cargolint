@@ -12,9 +12,9 @@ var (
 	reAWBClean = regexp.MustCompile(`^([0-9]{3})([0-9]{7})([0-9])$`)
 	reULD      = regexp.MustCompile(`^[A-Z]{3}[0-9]{4,5}[A-Z0-9]{2,3}$`)
 	reHS6      = regexp.MustCompile(`^[0-9]{6,10}$`)
-	reRTDWt    = regexp.MustCompile(`^[KL]([0-9]+(?:\.[0-9]+)?)$`)
+	reRTDWt    = regexp.MustCompile(`^([KL])([0-9]+(?:\.[0-9]+)?)$`)
 	reRTDPcs   = regexp.MustCompile(`^P([0-9]+)$`)
-	rePCSWt    = regexp.MustCompile(`^T([0-9]+)[KL]([0-9]+(?:\.[0-9]+)?)`)
+	rePCSWt    = regexp.MustCompile(`^T([0-9]+)([KL])([0-9]+(?:\.[0-9]+)?)`)
 )
 
 // ComputeAWBCheckDigit returns the IATA Modulo-7 check digit ('0'..'6') for a 7-digit AWB serial.
@@ -228,9 +228,12 @@ func Check(raw []byte) (*CheckReport, error) {
 	// Check ULD identifiers and FWB/FHL specifics.
 	var hdrPieces int64
 	var hdrWeightHundredths int64
+	var hdrWeightUnit string
 	hasHdrWt := false
 	var rtdPieces int64
 	var rtdWeightHundredths int64
+	var rtdWeightUnit string
+	rtdMixedUnits := false
 	var rtdChargeMinor int64
 	hasRTD := false
 	var summaryWeightChargeMinor int64
@@ -238,7 +241,11 @@ func Check(raw []byte) (*CheckReport, error) {
 
 	hasOCI := false
 	hasHS6 := false
-	var goodsDescs []string
+	type goodsEntry struct {
+		text   string
+		fromNC bool
+	}
+	var goodsDescs []goodsEntry
 
 	for _, ln := range env.Lines {
 		if ln.Section == "ULD" || (env.MessageType == "FFM" && strings.HasPrefix(strings.TrimSpace(ln.Raw), "ULD/")) {
@@ -262,12 +269,13 @@ func Check(raw []byte) (*CheckReport, error) {
 
 		if ln.Section == "AWB" {
 			for _, f := range ln.Fields {
-				if m := rePCSWt.FindStringSubmatch(f); len(m) == 3 {
+				if m := rePCSWt.FindStringSubmatch(f); len(m) == 4 {
 					pcs, _ := strconv.ParseInt(m[1], 10, 64)
-					wt, err := ParseDecimalInt64(m[2], 2)
+					wt, err := ParseDecimalInt64(m[3], 2)
 					if err == nil {
 						hdrPieces = pcs
 						hdrWeightHundredths = wt
+						hdrWeightUnit = m[2]
 						hasHdrWt = true
 					}
 				}
@@ -289,42 +297,65 @@ func Check(raw []byte) (*CheckReport, error) {
 		if ln.Section == "TXT" {
 			for _, f := range ln.Fields {
 				if f != "TXT" && strings.TrimSpace(f) != "" {
-					goodsDescs = append(goodsDescs, strings.TrimSpace(f))
+					goodsDescs = append(goodsDescs, goodsEntry{text: strings.TrimSpace(f)})
 				}
 			}
 		}
 
 		if ln.Section == "HBS" && len(ln.Fields) >= 6 {
-			// Check final field of HBS line if descriptive text is present.
+			// Check final field of HBS line if descriptive text is present (skip numeric SLAC / weight tokens).
 			last := strings.TrimSpace(ln.Fields[len(ln.Fields)-1])
-			if last != "" && !strings.HasPrefix(last, "K") && !strings.HasPrefix(last, "T") {
-				goodsDescs = append(goodsDescs, last)
+			if last != "" && !isAllDigits(last) && !strings.HasPrefix(last, "SLAC") && !reRTDWt.MatchString(last) && !rePCSWt.MatchString(last) {
+				goodsDescs = append(goodsDescs, goodsEntry{text: last})
 			}
 		}
 
 		if ln.Section == "RTD" {
 			hasRTD = true
+			// Only accumulate rate-line P<pcs>, [KL]<wt>, and T<charge> before any descriptor tag
+			// (NG, NC, ND, NDA, NH, NV, NS, NU, NB, NA) so dimension weights (/ND/K120.0/...) and
+			// slash-containing goods text (/NG/VALVES/P100/T500) never trigger false mismatches.
+			allowRateTokens := true
+			if ln.IsContinuation && len(ln.Fields) > 0 && isRTDDescriptorTag(strings.TrimSpace(ln.Fields[0])) {
+				allowRateTokens = false
+			}
 			for i := 0; i < len(ln.Fields); i++ {
 				f := strings.TrimSpace(ln.Fields[i])
+				if isRTDDescriptorTag(f) {
+					allowRateTokens = false
+					if (f == "NG" || f == "NC") && i+1 < len(ln.Fields) {
+						desc := strings.TrimSpace(ln.Fields[i+1])
+						if desc != "" {
+							goodsDescs = append(goodsDescs, goodsEntry{text: desc, fromNC: f == "NC"})
+						}
+					} else if f == "NH" && i+1 < len(ln.Fields) {
+						hs := strings.TrimSpace(ln.Fields[i+1])
+						if reHS6.MatchString(hs) {
+							hasHS6 = true
+						}
+					}
+					continue
+				}
+				if !allowRateTokens {
+					continue
+				}
 				if m := reRTDPcs.FindStringSubmatch(f); len(m) == 2 {
 					p, _ := strconv.ParseInt(m[1], 10, 64)
 					rtdPieces += p
-				} else if m := reRTDWt.FindStringSubmatch(f); len(m) == 2 {
-					w, err := ParseDecimalInt64(m[1], 2)
+				} else if m := reRTDWt.FindStringSubmatch(f); len(m) == 3 {
+					w, err := ParseDecimalInt64(m[2], 2)
 					if err == nil {
 						rtdWeightHundredths += w
+						if rtdWeightUnit == "" {
+							rtdWeightUnit = m[1]
+						} else if rtdWeightUnit != m[1] {
+							rtdMixedUnits = true
+						}
 					}
-				} else if strings.HasPrefix(f, "T") && len(f) > 1 && isDecimalString(f[1:]) && !strings.Contains(f, "K") {
+				} else if strings.HasPrefix(f, "T") && len(f) > 1 && isDecimalString(f[1:]) && !strings.Contains(f, "K") && !strings.Contains(f, "L") {
 					c, err := ParseDecimalInt64(f[1:], 2)
 					if err == nil {
 						rtdChargeMinor += c
-					}
-				} else if f == "NG" && i+1 < len(ln.Fields) {
-					goodsDescs = append(goodsDescs, strings.TrimSpace(ln.Fields[i+1]))
-				} else if f == "NH" && i+1 < len(ln.Fields) {
-					hs := strings.TrimSpace(ln.Fields[i+1])
-					if reHS6.MatchString(hs) {
-						hasHS6 = true
 					}
 				}
 			}
@@ -343,16 +374,29 @@ func Check(raw []byte) (*CheckReport, error) {
 	}
 
 	if env.MessageType == "FWB" && hasHdrWt && hasRTD {
-		wtOK := hdrWeightHundredths == rtdWeightHundredths && (hdrPieces == 0 || rtdPieces == 0 || hdrPieces == rtdPieces)
+		unitMismatch := rtdMixedUnits || (hdrWeightUnit != "" && rtdWeightUnit != "" && hdrWeightUnit != rtdWeightUnit)
+		wtOK := !unitMismatch && hdrWeightHundredths == rtdWeightHundredths && (hdrPieces == 0 || rtdPieces == 0 || hdrPieces == rtdPieces)
 		rep.WeightReconciled = &wtOK
-		if !wtOK {
+		if unitMismatch {
+			rep.OK = false
+			rep.Diagnostics = append(rep.Diagnostics, Diagnostic{
+				Severity: "error",
+				Code:     "ERR_WEIGHT_UNIT_MISMATCH",
+				Message:  fmt.Sprintf("header weight unit (%s) does not match RTD rate-line weight unit (%s)", hdrWeightUnit, rtdWeightUnit),
+				Hint:     "Use consistent weight units (K for kilograms or L for pounds) across AWB header and RTD rate lines.",
+			})
+		} else if !wtOK {
+			u := hdrWeightUnit
+			if u == "" {
+				u = "K"
+			}
 			rep.OK = false
 			rep.Diagnostics = append(rep.Diagnostics, Diagnostic{
 				Severity: "error",
 				Code:     "ERR_WEIGHT_MISMATCH",
-				Message: fmt.Sprintf("header pieces/weight (T%d K%s) does not match RTD sum (P%d K%s)",
-					hdrPieces, FormatDecimalInt64(hdrWeightHundredths, 2),
-					rtdPieces, FormatDecimalInt64(rtdWeightHundredths, 2)),
+				Message: fmt.Sprintf("header pieces/weight (T%d %s%s) does not match RTD sum (P%d %s%s)",
+					hdrPieces, u, FormatDecimalInt64(hdrWeightHundredths, 2),
+					rtdPieces, u, FormatDecimalInt64(rtdWeightHundredths, 2)),
 			})
 		}
 	}
@@ -374,6 +418,12 @@ func Check(raw []byte) (*CheckReport, error) {
 
 	// EU ICS2 / US ACAS readiness checks for FWB and FHL.
 	if env.MessageType == "FWB" || env.MessageType == "FHL" {
+		isMasterConsolidation := false
+		for _, g := range goodsDescs {
+			if env.MessageType == "FWB" && (g.fromNC || isConsolidationMarker(g.text)) {
+				isMasterConsolidation = true
+			}
+		}
 		if !hasOCI {
 			rep.ICS2Ready = false
 			rep.Diagnostics = append(rep.Diagnostics, Diagnostic{
@@ -382,7 +432,7 @@ func Check(raw []byte) (*CheckReport, error) {
 				Message:  "no OCI customs/security control segment found (EORI, RA, KC, or SPX recommended for EU ICS2)",
 			})
 		}
-		if !hasHS6 {
+		if !hasHS6 && !isMasterConsolidation {
 			rep.ICS2Ready = false
 			rep.Diagnostics = append(rep.Diagnostics, Diagnostic{
 				Severity: "warning",
@@ -390,14 +440,24 @@ func Check(raw []byte) (*CheckReport, error) {
 				Message:  "no 6-digit+ Harmonized System code (/NH/ or HTS/) found; EU ICS2 Release 3 requires HS-6 for commercial goods",
 			})
 		}
-		for _, desc := range goodsDescs {
-			if isVagueGoodsDescription(desc) {
+		for _, g := range goodsDescs {
+			if env.MessageType == "FWB" && (g.fromNC || isConsolidationMarker(g.text)) && isConsolidationMarker(g.text) {
+				rep.ICS2Ready = false
+				rep.Diagnostics = append(rep.Diagnostics, Diagnostic{
+					Severity: "warning",
+					Code:     "WARN_ICS2_CONSOLIDATION_REQUIRES_FHL",
+					Message:  fmt.Sprintf("consolidated Master FWB (%q) requires associated FHL house manifests with item-level goods descriptions and 6-digit HS codes for EU ICS2", g.text),
+					Hint:     "Transmit child FHL/4 or FHL/5 house manifests carrying plain-language goods descriptions and HTS codes.",
+				})
+				continue
+			}
+			if isVagueGoodsDescription(g.text) {
 				rep.ICS2Ready = false
 				rep.OK = false
 				rep.Diagnostics = append(rep.Diagnostics, Diagnostic{
 					Severity: "error",
 					Code:     "ERR_ICS2_VAGUE_GOODS",
-					Message:  fmt.Sprintf("goods description %q is rejected as vague by EU ICS2 stop-word rules", desc),
+					Message:  fmt.Sprintf("goods description %q is rejected as vague by EU ICS2 stop-word rules", g.text),
 					Hint:     "Provide specific plain-language description (e.g. 'COTTON KNIT T-SHIRTS' instead of 'APPAREL').",
 				})
 			}
@@ -407,11 +467,69 @@ func Check(raw []byte) (*CheckReport, error) {
 	return rep, nil
 }
 
-func isVagueGoodsDescription(desc string) bool {
+func isRTDDescriptorTag(tag string) bool {
+	switch tag {
+	case "NG", "NC", "ND", "NDA", "NH", "NV", "NS", "NU", "NB", "NA":
+		return true
+	}
+	return false
+}
+
+func normalizeGoodsDesc(desc string) string {
 	norm := strings.ToLower(strings.TrimSpace(desc))
-	norm = strings.Trim(norm, ".,;:-")
+	norm = strings.Trim(norm, ".,;:-/\"'")
+	return strings.Join(strings.Fields(norm), " ")
+}
+
+func isConsolidationMarker(desc string) bool {
+	norm := normalizeGoodsDesc(desc)
+	switch norm {
+	case "consol", "consolidated", "consolidation", "consolidated cargo", "consolidated as per manifest", "consol cargo":
+		return true
+	}
+	return false
+}
+
+func isVagueGoodsDescription(desc string) bool {
+	norm := normalizeGoodsDesc(desc)
+	if norm == "" {
+		return false
+	}
 	for _, stop := range ICS2VagueDescriptions {
 		if norm == stop {
+			return true
+		}
+	}
+	// EU TAXUD unacceptable qualified phrases & generic umbrella prefixes.
+	for _, sub := range []string{
+		"as per invoice",
+		"as per packing list",
+		"see invoice",
+		"as attached",
+		"said to contain",
+	} {
+		if strings.Contains(norm, sub) {
+			return true
+		}
+	}
+	for _, pref := range []string{
+		"stc ",
+		"s.t.c ",
+		"s.t.c.",
+		"general cargo ",
+		"general merchandise ",
+		"consolidated freight",
+		"consolidated goods",
+		"various goods",
+		"miscellaneous goods",
+		"assorted goods",
+		"personal effects ",
+		"spare parts ",
+		"auto parts ",
+		"parts for ",
+		"machinery parts",
+	} {
+		if strings.HasPrefix(norm, pref) {
 			return true
 		}
 	}

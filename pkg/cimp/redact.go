@@ -9,13 +9,15 @@ import (
 )
 
 var (
-	reRedactedAWB    = regexp.MustCompile(`([0-9]{3})-([0-9]{7})([0-9])`)
-	reMonetaryPref   = regexp.MustCompile(`\b(WT|TX|OC|OA|CT|R|T)([0-9]+\.[0-9]{2}|[0-9]{3,})\b`)
-	reAccountSegment = regexp.MustCompile(`^/(?:[A-Z0-9]{6,20})$`)
+	reRedactedAWBSep  = regexp.MustCompile(`([0-9]{3})([- ])([0-9]{7})([0-9])`)
+	reRedactedAWBBare = regexp.MustCompile(`(^|[/\s])([0-9]{3})([0-9]{7})([0-9])($|[A-Z/\s])`)
+	reMonetaryPref    = regexp.MustCompile(`\b(WT|TX|OC|OA|CT|R|T)([0-9]+\.[0-9]{2}|[0-9]{3,})\b`)
+	reAccountSegment  = regexp.MustCompile(`^/(?:[A-Z0-9]{6,20})$`)
 )
 
 // Redact deterministically masks shipper/consignee/agent names, addresses, account numbers,
-// and monetary totals while preserving valid IATA Modulo-7 AWB check digits.
+// AWB/HAWB identifiers, declared values, OCI IDs, free-text OSI/SSR contacts, and monetary totals
+// while preserving valid IATA Modulo-7 AWB check digits.
 func Redact(raw []byte) ([]byte, error) {
 	if _, err := ParseEnvelope(raw); err != nil {
 		return nil, err
@@ -24,6 +26,8 @@ func Redact(raw []byte) ([]byte, error) {
 	lines := NormalizeLines(raw)
 	curSection := ""
 	partyLineIdx := 0
+	inHeaderAddrs := false
+	seenBody := false
 
 	for i, rawLine := range lines {
 		trimmed := strings.TrimSpace(rawLine)
@@ -31,30 +35,33 @@ func Redact(raw []byte) ([]byte, error) {
 			continue
 		}
 
-		// Preserve Type B header priority/origin but mask recipient/origin station tokens slightly? Keep routing codes, mask personal lines.
-		if reTypeBPrio.MatchString(trimmed) || reTypeBOrigin.MatchString(trimmed) || reMsgVersioned.MatchString(trimmed) || opMsgTypes[trimmed] {
+		if !seenBody {
+			if isTypeBFramingStart(trimmed) {
+				continue
+			}
+			if reTypeBPrio.MatchString(trimmed) {
+				inHeaderAddrs = true
+				continue
+			}
+			if inHeaderAddrs && reTypeBAddrRow.MatchString(trimmed) && !isMsgStartLine(trimmed) {
+				continue
+			}
+			if reTypeBOrigin.MatchString(trimmed) {
+				inHeaderAddrs = false
+				continue
+			}
+			if reMsgVersioned.MatchString(trimmed) || opMsgTypes[trimmed] {
+				inHeaderAddrs = false
+				seenBody = true
+				continue
+			}
+		} else if isTypeBFramingEnd(trimmed) {
 			continue
 		}
 
-		// Redact AWBs deterministically while preserving valid Mod-7 check digit.
-		line := reRedactedAWB.ReplaceAllStringFunc(rawLine, func(match string) string {
-			m := reRedactedAWB.FindStringSubmatch(match)
-			if len(m) != 4 {
-				return match
-			}
-			prefix, serial := m[1], m[2]
-			newSerial := deterministicDigits(prefix+serial, 7)
-			chk, err := ComputeAWBCheckDigit(newSerial)
-			if err != nil {
-				return match
-			}
-			return prefix + "-" + newSerial + string(chk)
-		})
-
-		t := strings.TrimSpace(line)
-		isCont := strings.HasPrefix(t, "/")
+		isCont := strings.HasPrefix(trimmed, "/")
 		if !isCont {
-			parts := strings.Split(t, "/")
+			parts := strings.Split(trimmed, "/")
 			if len(parts) > 0 && isSectionTag(parts[0]) {
 				curSection = parts[0]
 				partyLineIdx = 0
@@ -66,6 +73,13 @@ func Redact(raw []byte) ([]byte, error) {
 			partyLineIdx++
 		}
 
+		line := rawLine
+		// Redact AWBs (hyphenated, space-separated, and unhyphenated outside party/OCI/HTS/RTD lines)
+		// while preserving original delimiter and valid Mod-7 check digit.
+		if curSection != "SHP" && curSection != "CNE" && curSection != "NFY" && curSection != "AGT" && curSection != "OCI" && curSection != "HTS" {
+			line = redactAWBTokens(line)
+		}
+
 		switch curSection {
 		case "SHP", "CNE", "NFY", "AGT":
 			line = redactPartyLine(line, curSection, partyLineIdx)
@@ -73,6 +87,12 @@ func Redact(raw []byte) ([]byte, error) {
 			line = reMonetaryPref.ReplaceAllString(line, "${1}0.00")
 		case "RTD":
 			line = redactRTDLine(line)
+		case "CVD":
+			line = redactCVDLine(line)
+		case "HBS":
+			line = redactHBSLine(line)
+		case "OSI", "SSR":
+			line = redactFreeTextControlLine(line, curSection)
 		case "OCI":
 			parts := strings.Split(line, "/")
 			// Mask the final identifier field (trader EORI/TIN/RA number) if present.
@@ -87,6 +107,75 @@ func Redact(raw []byte) ([]byte, error) {
 
 	out := strings.TrimRight(strings.Join(lines, "\n"), "\n") + "\n"
 	return []byte(out), nil
+}
+
+func redactAWBTokens(line string) string {
+	line = reRedactedAWBSep.ReplaceAllStringFunc(line, func(match string) string {
+		m := reRedactedAWBSep.FindStringSubmatch(match)
+		if len(m) != 5 {
+			return match
+		}
+		prefix, sep, serial := m[1], m[2], m[3]
+		newSerial := deterministicDigits(prefix+serial, 7)
+		chk, err := ComputeAWBCheckDigit(newSerial)
+		if err != nil {
+			return match
+		}
+		return prefix + sep + newSerial + string(chk)
+	})
+	line = reRedactedAWBBare.ReplaceAllStringFunc(line, func(match string) string {
+		m := reRedactedAWBBare.FindStringSubmatch(match)
+		if len(m) != 6 {
+			return match
+		}
+		lead, prefix, serial, trail := m[1], m[2], m[3], m[5]
+		newSerial := deterministicDigits(prefix+serial, 7)
+		chk, err := ComputeAWBCheckDigit(newSerial)
+		if err != nil {
+			return match
+		}
+		return lead + prefix + newSerial + string(chk) + trail
+	})
+	return line
+}
+
+func redactHBSLine(line string) string {
+	t := strings.TrimSpace(line)
+	if strings.HasPrefix(t, "/") {
+		return line
+	}
+	parts := strings.Split(t, "/")
+	if len(parts) >= 2 && strings.TrimSpace(parts[1]) != "" {
+		parts[1] = "HAWB" + deterministicDigits(parts[1], 6)
+	}
+	return strings.Join(parts, "/")
+}
+
+func redactCVDLine(line string) string {
+	t := strings.TrimSpace(line)
+	if strings.HasPrefix(t, "/") {
+		return line
+	}
+	// CVD/<Currency>/<ChgCode>/<WTVal>/<Other>/<Carriage>/<Customs>/<Insurance>
+	parts := strings.Split(t, "/")
+	defaults := map[int]string{5: "NVD", 6: "NCV", 7: "XXX"}
+	for idx, repl := range defaults {
+		if idx < len(parts) {
+			v := strings.TrimSpace(parts[idx])
+			if v != "" && v != "NVD" && v != "NCV" && v != "XXX" {
+				parts[idx] = repl
+			}
+		}
+	}
+	return strings.Join(parts, "/")
+}
+
+func redactFreeTextControlLine(line, section string) string {
+	t := strings.TrimSpace(line)
+	if strings.HasPrefix(t, "/") {
+		return "/REDACTED " + section + " INFO"
+	}
+	return section + "/REDACTED " + section + " INFO"
 }
 
 func redactPartyLine(line, section string, contIdx int) string {
@@ -130,7 +219,7 @@ func redactRTDLine(line string) string {
 	for i, p := range parts {
 		if strings.HasPrefix(p, "R") && len(p) > 1 && isDecimalString(p[1:]) {
 			parts[i] = "R0.00"
-		} else if strings.HasPrefix(p, "T") && len(p) > 1 && isDecimalString(p[1:]) && !strings.Contains(p, "K") {
+		} else if strings.HasPrefix(p, "T") && len(p) > 1 && isDecimalString(p[1:]) && !strings.Contains(p, "K") && !strings.Contains(p, "L") {
 			parts[i] = "T0.00"
 		}
 	}

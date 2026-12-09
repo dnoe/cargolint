@@ -14,11 +14,20 @@ var (
 
 var (
 	reMsgVersioned = regexp.MustCompile(`^([A-Z]{3})/([0-9]{1,2})$`)
-	reTypeBPrio    = regexp.MustCompile(`^(QK|QU|QD|QN|QS|QP)\s+[A-Z0-9]{7}(?:\s+[A-Z0-9]{7})*$`)
-	reTypeBOrigin  = regexp.MustCompile(`^\.[A-Z0-9]{7}(?:\s+[0-9]{4,6})?$`)
+	reTypeBPrio    = regexp.MustCompile(`^(QK|QU|QD|QN|QS|QP)(?:\s+[A-Z0-9]{7,8})+$`)
+	reTypeBAddrRow = regexp.MustCompile(`^[A-Z0-9]{7,8}(?:\s+[A-Z0-9]{7,8})*$`)
+	reTypeBOrigin  = regexp.MustCompile(`^\.[A-Z0-9]{7,8}(?:/[A-Z0-9]{1,8})?(?:\s+[A-Z0-9/]{2,16})*$`)
 	reAWBExtract   = regexp.MustCompile(`(?:^|[\s/])([0-9]{3})[- ]?([0-9]{7})([0-9])(?:$|[A-Z/\s])`)
 	opMsgTypes     = map[string]bool{"MVT": true, "LDM": true, "UCM": true, "CPM": true, "LIR": true}
 )
+
+func isTypeBFramingStart(ln string) bool {
+	return ln == "ZCZC" || strings.HasPrefix(ln, "ZCZC ")
+}
+
+func isTypeBFramingEnd(ln string) bool {
+	return ln == "=" || ln == "==" || ln == "====" || ln == "NNNN"
+}
 
 // NormalizeLines strips UTF-8 BOM, SOH/STX/ETX control characters, and normalizes CRLF to LF.
 func NormalizeLines(raw []byte) []string {
@@ -79,10 +88,17 @@ func SplitMessages(raw []byte) [][]byte {
 
 	for i := 0; i < len(lines); i++ {
 		ln := strings.TrimSpace(lines[i])
-		if ln == "=" || ln == "==" || ln == "====" || ln == "NNNN" {
+		if isTypeBFramingEnd(ln) {
 			if len(cur) > 0 {
 				flush()
 			}
+			continue
+		}
+		if isTypeBFramingStart(ln) {
+			if hasBody && len(cur) > 0 {
+				flush()
+			}
+			cur = append(cur, lines[i])
 			continue
 		}
 		if ln == "" {
@@ -118,49 +134,72 @@ func isMsgStartLine(ln string) bool {
 // ParseEnvelope parses a single Cargo-IMP or operational Type B message into an Envelope.
 func ParseEnvelope(raw []byte) (*Envelope, error) {
 	lines := NormalizeLines(raw)
-	// Trim leading/trailing blank lines while preserving 1-based line numbers from input.
+	// Trim leading/trailing blank lines and SITA/ARINC ZCZC / NNNN framing while preserving 1-based line numbers.
 	start := 0
-	for start < len(lines) && strings.TrimSpace(lines[start]) == "" {
-		start++
+	for start < len(lines) {
+		t := strings.TrimSpace(lines[start])
+		if t == "" || isTypeBFramingStart(t) {
+			start++
+			continue
+		}
+		break
 	}
 	end := len(lines)
-	for end > start && strings.TrimSpace(lines[end-1]) == "" {
-		end--
+	for end > start {
+		t := strings.TrimSpace(lines[end-1])
+		if t == "" || isTypeBFramingEnd(t) {
+			end--
+			continue
+		}
+		break
 	}
 	if start >= end {
+		if len(bytes.TrimSpace(raw)) > 0 {
+			// Input contained only Type B framing tokens (e.g. ZCZC / NNNN) without a message header.
+			for _, ln := range lines {
+				t := strings.TrimSpace(ln)
+				if isTypeBFramingStart(t) || isTypeBFramingEnd(t) {
+					return nil, ErrUnknownMsgHeader
+				}
+			}
+		}
 		return nil, ErrEmptyMessage
 	}
 
 	env := &Envelope{}
 	idx := start
 
-	// Optional Type B addressing header (Priority+Recipients, .Origin [Timestamp]).
+	// Optional Type B addressing header:
+	//   Priority + 1..4 lines of 7-8 char recipient addresses, followed by .ORIGIN [DDHHMM[/CSN] [SIG]].
 	firstTrim := strings.TrimSpace(lines[idx])
 	if reTypeBPrio.MatchString(firstTrim) {
 		toks := strings.Fields(firstTrim)
 		hdr := &TypeBHeader{
 			Priority:   toks[0],
-			Recipients: toks[1:],
+			Recipients: append([]string(nil), toks[1:]...),
 		}
 		idx++
+		// Up to 3 additional recipient continuation lines before .ORIGIN or message start.
+		for extraRows := 0; extraRows < 3 && idx < end; extraRows++ {
+			cand := strings.TrimSpace(lines[idx])
+			if cand == "" || strings.HasPrefix(cand, ".") || isMsgStartLine(cand) || !reTypeBAddrRow.MatchString(cand) {
+				break
+			}
+			hdr.Recipients = append(hdr.Recipients, strings.Fields(cand)...)
+			idx++
+		}
 		if idx < end {
 			origTrim := strings.TrimSpace(lines[idx])
 			if reTypeBOrigin.MatchString(origTrim) {
-				parts := strings.Fields(origTrim[1:])
-				hdr.Origin = parts[0]
-				if len(parts) > 1 {
-					hdr.OriginTimestamp = parts[1]
-				}
+				parseOriginInto(origTrim, hdr)
 				idx++
 			}
 		}
 		env.Header = hdr
 	} else if reTypeBOrigin.MatchString(firstTrim) {
-		parts := strings.Fields(firstTrim[1:])
-		env.Header = &TypeBHeader{Origin: parts[0]}
-		if len(parts) > 1 {
-			env.Header.OriginTimestamp = parts[1]
-		}
+		hdr := &TypeBHeader{}
+		parseOriginInto(firstTrim, hdr)
+		env.Header = hdr
 		idx++
 	}
 
@@ -234,6 +273,26 @@ func ParseEnvelope(raw []byte) (*Envelope, error) {
 	}
 
 	return env, nil
+}
+
+func parseOriginInto(origTrim string, hdr *TypeBHeader) {
+	parts := strings.Fields(strings.TrimPrefix(origTrim, "."))
+	if len(parts) == 0 {
+		return
+	}
+	orig := parts[0]
+	if slash := strings.IndexByte(orig, '/'); slash > 0 {
+		hdr.Origin = orig[:slash]
+	} else {
+		hdr.Origin = orig
+	}
+	if len(parts) > 1 {
+		ts := parts[1]
+		if slash := strings.IndexByte(ts, '/'); slash > 0 {
+			ts = ts[:slash]
+		}
+		hdr.OriginTimestamp = ts
+	}
 }
 
 func isSectionTag(tag string) bool {
