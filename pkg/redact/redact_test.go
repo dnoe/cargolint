@@ -22,6 +22,10 @@ func TestRedactPreservesChecksumsAndScrubsPII(t *testing.T) {
 		"02_bai2_bofa_wf_multi_account.bai",
 		"03_bai2_missing_slash_crlf.bai",
 		"08_bai2_unknown_code_negative.bai",
+		"13_bai2_citi_jpy_zero_decimal.bai",
+		"14_bai2_pnc_funds_v_s_d_complex.bai",
+		"15_bai2_hsbc_multi_group_negative_balances.bai",
+		"16_bai2_utf8_bom_tight80_col_wrap.bai",
 	}
 	for _, name := range validBAI2 {
 		t.Run(name, func(t *testing.T) {
@@ -71,7 +75,14 @@ func TestRedactPreservesChecksumsAndScrubsPII(t *testing.T) {
 	}
 
 	// Verify MT940 redaction preserves :60F:/:61:/:62F: reconciliation and strips IBAN/names.
-	for _, name := range []string{"09_mt940_sepa_valid.sta", "10_mt940_reversal_valid.sta"} {
+	for _, name := range []string{
+		"09_mt940_sepa_valid.sta",
+		"10_mt940_reversal_valid.sta",
+		"19_mt940_deutsche_bank_multipage_60m_62m.sta",
+		"20_mt940_jpy_kwd_multicurrency_batch.sta",
+		"21_mt940_barclays_debit_overdraft_valid.sta",
+		"22_mt940_utf8_bom_crlf_bare.sta",
+	} {
 		t.Run(name, func(t *testing.T) {
 			raw, err := os.ReadFile(filepath.Join("..", "..", "testdata", name))
 			if err != nil {

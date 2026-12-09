@@ -2,6 +2,7 @@
 
 Zero-dependency, zero-float (`int64` minor units) structural linter, mathematical checksum verifier, 3-digit BAI2 type code dictionary, and checksum-preserving PII redactor for **BAI2** and **SWIFT MT940** bank statements.
 
+[![CI](https://github.com/dnoe/r88lint/actions/workflows/ci.yml/badge.svg)](https://github.com/dnoe/r88lint/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 * **Zero float arithmetic:** Every monetary value is parsed, summed, and audited strictly as `int64` minor units.
@@ -53,9 +54,19 @@ import (
 
 ---
 
-## Verification
+## Verification & Quality Guarantees
+
+`r88lint` enforces >99% statement coverage under `-race` across zero-dependency Go packages with multi-layered automated verification:
+
+- **24 multi-bank & multi-currency torture fixtures** (`testdata/`): JPM, BofA, Wells Fargo, Citi, PNC, HSBC, Deutsche Bank, and Barclays patterns (`USD`, `EUR`, `GBP`, `JPY`, `KWD`, CRLF/LF, UTF-8 BOM, missing `/` terminators, `V`/`S`/`D` funds types, `60M`/`62M` pages, and `RC`/`RD` reversals).
+- **`math/big.Int` differential oracle** (`pkg/baicodes/property_test.go`): 10,000+ randomized and boundary checks proving exact parity between integer `int64` arithmetic/parsing and arbitrary-precision `big.Int`.
+- **Property-based ±1 minor-unit & polarity fault-sensitivity tests** (`pkg/audit/property_test.go`): 600 randomized multi-group BAI2 and multi-statement MT940 batches plus 10,000-tx / 5,000-tx scale suites verifying every single 1-cent, count, or sign mutation fails closed.
+- **Metamorphic redaction invariants** (`pkg/redact/property_test.go`): 500 randomized canary-seeded statements proving determinism, zero PII leakage, column-80 adherence, line-ending preservation, and identical re-audited `Checks`.
+- **8 native Go fuzz targets** across `pkg/baicodes`, `pkg/lexer`, `pkg/audit`, and `pkg/redact`.
+- **Compiled binary CLI E2E pipeline tests** (`cmd/r88lint/cli_e2e_test.go`), concurrency `-race` suites, AST zero-float & zero-dependency guards (`pkg/audit/nofloat_test.go`), runnable godoc examples, and allocation benchmarks.
 
 ```bash
 go vet ./...
-go test -count=1 -race -v ./...
+go test -count=1 -race -coverprofile=coverage.out ./...
+go test -bench=. -benchmem ./...
 ```

@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    name: Go ${{ matrix.go }} (${{ runner.os }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        go: ["1.23", "1.24"]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ matrix.go }}
+
+      - name: Check formatting
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "Unformatted files:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test with -race and enforce >= 98% coverage
+        run: |
+          go test -count=1 -race -coverprofile=coverage.out ./...
+          go tool cover -func=coverage.out
+          pct="$(go tool cover -func=coverage.out | awk '/^total:/ {gsub("%", "", $3); print $3}')"
+          echo "Total statement coverage: ${pct}%"
+          awk -v pct="$pct" 'BEGIN { if (pct + 0 < 98.0) { printf "Coverage %.1f%% < 98.0%%\n", pct; exit 1 } }'
+
+      - name: Fuzz smoke checks
+        run: |
+          go test -fuzz=FuzzParseImpliedMinorUnits -fuzztime=3s ./pkg/baicodes
+          go test -fuzz=FuzzParseDecimalMinorUnits -fuzztime=3s ./pkg/baicodes
+          go test -fuzz=FuzzTokenizeBAI2 -fuzztime=3s ./pkg/lexer
+          go test -fuzz=FuzzTokenizeMT940 -fuzztime=3s ./pkg/lexer
+          go test -fuzz=FuzzAuditBAI2NoPanic -fuzztime=3s ./pkg/audit
+          go test -fuzz=FuzzAuditMT940NoPanic -fuzztime=3s ./pkg/audit
+          go test -fuzz=FuzzAuditAndRedactBAI2 -fuzztime=3s ./pkg/redact
+          go test -fuzz=FuzzAuditAndRedactMT940 -fuzztime=3s ./pkg/redact
+
+      - name: Benchmark smoke run
+        run: go test -run='^$' -bench=. -benchtime=50ms -benchmem ./...

@@ -36,6 +36,18 @@ func TestTortureFixturesAudit(t *testing.T) {
 		{"10_mt940_reversal_valid.sta", true, true, true, 0, 0},
 		{"11_mt940_corrupt_closing.sta", true, false, false, 1, 0},
 		{"12_mt940_missing_60f.sta", true, false, false, 1, 0},
+		{"13_bai2_citi_jpy_zero_decimal.bai", false, true, true, 0, 0},
+		{"14_bai2_pnc_funds_v_s_d_complex.bai", false, true, true, 0, 0},
+		{"15_bai2_hsbc_multi_group_negative_balances.bai", false, true, true, 0, 0},
+		{"16_bai2_utf8_bom_tight80_col_wrap.bai", false, true, true, 0, 0},
+		{"17_bai2_corrupt_98_account_count.bai", false, false, false, 1, 0},
+		{"18_bai2_corrupt_16_invalid_amount.bai", false, false, false, 1, 0},
+		{"19_mt940_deutsche_bank_multipage_60m_62m.sta", true, true, true, 0, 0},
+		{"20_mt940_jpy_kwd_multicurrency_batch.sta", true, true, true, 0, 0},
+		{"21_mt940_barclays_debit_overdraft_valid.sta", true, true, true, 0, 0},
+		{"22_mt940_utf8_bom_crlf_bare.sta", true, true, true, 0, 0},
+		{"23_mt940_corrupt_currency_mismatch.sta", true, false, false, 1, 0},
+		{"24_mt940_corrupt_one_cent_off.sta", true, false, false, 1, 0},
 	}
 
 	for _, tc := range tests {
