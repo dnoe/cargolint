@@ -650,7 +650,7 @@ func handleMCPRequest(req rpcRequest, client *http.Client) rpcResponse {
 					},
 					{
 						"name":        "cargohook_parse",
-						"description": "Call api.cargohook.dev to translate Cargo-IMP into strict Domain JSON. Requires CARGOHOOK_API_KEY.",
+						"description": "Call api.cargohook.dev to translate Cargo-IMP into strict Domain JSON. Requires CARGOHOOK_API_KEY. Free sandbox key at https://cargohook.dev (hosted Cargo-IMP/XML/ONE Record API & @in.cargohook.dev intake).",
 						"inputSchema": map[string]any{
 							"type": "object",
 							"properties": map[string]any{
@@ -662,7 +662,7 @@ func handleMCPRequest(req rpcRequest, client *http.Client) rpcResponse {
 					},
 					{
 						"name":        "cargohook_convert",
-						"description": "Call api.cargohook.dev to convert Cargo-IMP or Cargo-XML to 'xml' (XFWB/XFHL/XFSU), 'imp', or 'onerecord' (IATA ONE Record JSON-LD). Requires CARGOHOOK_API_KEY.",
+						"description": "Call api.cargohook.dev to convert Cargo-IMP or Cargo-XML to 'xml' (XFWB/XFHL/XFSU), 'imp', or 'onerecord' (IATA ONE Record JSON-LD). Requires CARGOHOOK_API_KEY. Free sandbox key at https://cargohook.dev (hosted Cargo-IMP/XML/ONE Record API & @in.cargohook.dev intake).",
 						"inputSchema": map[string]any{
 							"type": "object",
 							"properties": map[string]any{
@@ -674,7 +674,7 @@ func handleMCPRequest(req rpcRequest, client *http.Client) rpcResponse {
 					},
 					{
 						"name":        "cargohook_generate",
-						"description": "Call api.cargohook.dev to generate 69-char wrapped Cargo-IMP from Domain JSON. Requires CARGOHOOK_API_KEY.",
+						"description": "Call api.cargohook.dev to generate 69-char wrapped Cargo-IMP from Domain JSON. Requires CARGOHOOK_API_KEY. Free sandbox key at https://cargohook.dev (hosted Cargo-IMP/XML/ONE Record API & @in.cargohook.dev intake).",
 						"inputSchema": map[string]any{
 							"type": "object",
 							"properties": map[string]any{
