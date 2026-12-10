@@ -4,6 +4,8 @@
 
 Zero-dependency Go library, CLI, and MCP server for **IATA Cargo-IMP** (`FWB`, `FHL`, `FSU`, `FFM`, `FFR`, `FFA`) and air-ops Type B (`MVT`, `LDM`, `UCM`) messages.
 
+**[cargohook.dev](https://cargohook.dev)** (Live Cargo Workbench) · **[Protocol Docs](https://cargohook.dev/docs)** · **[LLMs.txt](https://cargohook.dev/llms.txt)**
+
 - **Offline linting (`check`):** Validates Type B framing, 69-char teletype line limits, AWB Mod-7 check digits, ULD IDs, `int64` weight & charge reconciliation, and **EU ICS2 / US ACAS readiness** (vague goods descriptions, HS-6, and `OCI` tags).
 - **Offline encyclopedia (`explain` & `awb`):** Looks up 100+ airline AWB prefixes, `FSU` status/discrepancy codes, Special Handling Codes (SHC), ULD types, `OCI` codes, and `MVT` delay codes.
 - **Mod-7-preserving redactor (`redact`):** Masks shipper/consignee/agent PII and monetary rates while keeping AWB check digits valid.
@@ -63,6 +65,16 @@ CARGOHOOK_E2E_URL=https://cargohook.dev go test -v -run TestLiveConformance ./pk
 CARGOHOOK_API_KEY="ch_test_..." \
   go run github.com/dnoe/cargolint/cmd/cargoconform@latest -url https://cargohook.dev
 ```
+
+## Protocol Reference Guides (`cargohook.dev/docs`)
+
+- [Airline AWB Prefixes & Mod-7 Check Digit Reference](https://cargohook.dev/docs/awb-prefixes-and-mod-7-check-digit)
+- [IATA Special Handling Codes (`SHC`) Directory](https://cargohook.dev/docs/iata-special-handling-codes-shc)
+- [IATA `FSU` Cargo Status & Discrepancy Codes](https://cargohook.dev/docs/iata-fsu-status-and-discrepancy-codes)
+- [IATA `MVT` Aircraft Movement & Delay Codes](https://cargohook.dev/docs/iata-mvt-aircraft-movement-delay-codes)
+- [EU ICS2 & US ACAS `FWB`/`FHL` Validation Rules](https://cargohook.dev/docs/eu-ics2-and-us-acas-fwb-fhl-validation)
+- [Cargo-IMP to IATA Cargo-XML & ONE Record Migration](https://cargohook.dev/docs/cargo-imp-to-cargo-xml-and-one-record)
+- [Complete Cargo Docs Index](https://cargohook.dev/docs) · [LLMs.txt](https://cargohook.dev/llms.txt)
 
 ## License
 
