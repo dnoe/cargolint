@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -17,14 +18,18 @@ import (
 )
 
 var (
-	version = "0.1.2"
+	version = "0.1.4"
 	commit  = "dev"
 )
 
-const defaultAPIBase = "https://api.cargohook.dev"
+const (
+	defaultAPIBase    = "https://api.cargohook.dev"
+	maxCLIInputBytes  = 20 << 20
+	defaultHTTPClient = 30 * time.Second
+)
 
 func main() {
-	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr, http.DefaultClient))
+	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr, &http.Client{Timeout: defaultHTTPClient}))
 }
 
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer, client *http.Client) int {
@@ -83,11 +88,27 @@ Usage:
   cargolint --version                           Print version`)
 }
 
+func readLimited(r io.Reader, maxBytes int64) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(r, maxBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > maxBytes {
+		return nil, fmt.Errorf("input exceeds maximum size of %d bytes", maxBytes)
+	}
+	return data, nil
+}
+
 func readInput(args []string, stdin io.Reader) ([]byte, error) {
 	if len(args) == 0 || args[0] == "-" {
-		return io.ReadAll(io.LimitReader(stdin, 20<<20))
+		return readLimited(stdin, maxCLIInputBytes)
 	}
-	return os.ReadFile(args[0])
+	f, err := os.Open(args[0])
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return readLimited(f, maxCLIInputBytes)
 }
 
 func writeOutput(outPath string, data []byte, stdout io.Writer) error {
@@ -349,7 +370,7 @@ func cmdConvertAPI(args []string, stdin io.Reader, stdout, stderr io.Writer, cli
 		fmt.Fprintf(stderr, "read error: %v\n", err)
 		return 2
 	}
-	u := apiEndpoint(*endpoint) + "/v1/convert?to=" + strings.ToLower(strings.TrimSpace(*toFmt))
+	u := apiEndpoint(*endpoint) + "/v1/convert?to=" + url.QueryEscape(strings.ToLower(strings.TrimSpace(*toFmt)))
 	ct := "text/plain; charset=utf-8"
 	trim := bytes.TrimSpace(raw)
 	if bytes.HasPrefix(trim, []byte("<")) {
@@ -389,7 +410,7 @@ func cmdGenerateAPI(args []string, stdin io.Reader, stdout, stderr io.Writer, cl
 
 func callCargoHookAPI(client *http.Client, targetURL, apiKey, contentType, spendCap string, body []byte, stdout, stderr io.Writer) int {
 	if client == nil {
-		client = &http.Client{Timeout: 15 * time.Second}
+		client = &http.Client{Timeout: defaultHTTPClient}
 	}
 	req, err := http.NewRequest(http.MethodPost, targetURL, bytes.NewReader(body))
 	if err != nil {
@@ -408,7 +429,11 @@ func callCargoHookAPI(client *http.Client, targetURL, apiKey, contentType, spend
 		return 2
 	}
 	defer resp.Body.Close()
-	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 20<<20))
+	respBody, err := readLimited(resp.Body, maxCLIInputBytes)
+	if err != nil {
+		fmt.Fprintf(stderr, "response read error: %v\n", err)
+		return 2
+	}
 
 	switch resp.StatusCode {
 	case http.StatusOK:
@@ -494,7 +519,7 @@ func evalMCPItem(rawObj json.RawMessage, client *http.Client) (*rpcResponse, boo
 
 func cmdMCP(stdin io.Reader, stdout io.Writer, stderr io.Writer, client *http.Client) int {
 	if client == nil {
-		client = &http.Client{Timeout: 15 * time.Second}
+		client = &http.Client{Timeout: defaultHTTPClient}
 	}
 	scanner := bufio.NewScanner(stdin)
 	scanner.Buffer(make([]byte, 64*1024), 16*1024*1024)
@@ -733,7 +758,7 @@ func executeMCPTool(name string, args map[string]any, client *http.Client) map[s
 			if to == "" {
 				to = "xml"
 			}
-			u := apiEndpoint("") + "/v1/convert?to=" + to
+			u := apiEndpoint("") + "/v1/convert?to=" + url.QueryEscape(to)
 			payload := str("payload")
 			ct := "text/plain; charset=utf-8"
 			if strings.HasPrefix(strings.TrimSpace(payload), "<") {

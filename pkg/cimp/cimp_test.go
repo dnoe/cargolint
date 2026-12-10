@@ -2,6 +2,9 @@ package cimp
 
 import (
 	"bytes"
+	"errors"
+	"math"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -715,5 +718,108 @@ func TestProtocolAuditRegressionsCIMP(t *testing.T) {
 	}
 	if repRedFHL, err := Check(redFHL); err != nil || !repRedFHL.OK {
 		t.Fatalf("redacted FHL failed Check: err=%v rep=%+v", err, repRedFHL)
+	}
+}
+
+func TestSplitMessagesBatchCapAndBounded(t *testing.T) {
+	var lineBatch strings.Builder
+	var etxBatch strings.Builder
+	for i := 0; i < MaxBatchMessages+50; i++ {
+		lineBatch.WriteString("MVT\nEK001/09.A6EEO.DXB\nAD1430/1445 EA2105 LHR\n")
+		if i > 0 {
+			etxBatch.WriteByte(0x03)
+		}
+		etxBatch.WriteString("MVT\nEK001/09.A6EEO.DXB\nAD1430/1445 EA2105 LHR\n")
+	}
+
+	msgs := SplitMessages([]byte(lineBatch.String()))
+	if len(msgs) != MaxBatchMessages {
+		t.Fatalf("SplitMessages line cap = %d, want %d", len(msgs), MaxBatchMessages)
+	}
+	etxMsgs := SplitMessages([]byte(etxBatch.String()))
+	if len(etxMsgs) != MaxBatchMessages {
+		t.Fatalf("SplitMessages ETX cap = %d, want %d", len(etxMsgs), MaxBatchMessages)
+	}
+
+	if _, err := SplitMessagesBounded([]byte(lineBatch.String()), MaxBatchMessages); !errors.Is(err, ErrBatchLimitExceeded) {
+		t.Fatalf("expected ErrBatchLimitExceeded on line batch, got %v", err)
+	}
+	if _, err := SplitMessagesBounded([]byte(etxBatch.String()), MaxBatchMessages); !errors.Is(err, ErrBatchLimitExceeded) {
+		t.Fatalf("expected ErrBatchLimitExceeded on ETX batch, got %v", err)
+	}
+
+	var exact strings.Builder
+	for i := 0; i < MaxBatchMessages; i++ {
+		exact.WriteString("MVT\nEK001/09.A6EEO.DXB\nAD1430/1445 EA2105 LHR\n")
+	}
+	exactMsgs, err := SplitMessagesBounded([]byte(exact.String()), MaxBatchMessages)
+	if err != nil || len(exactMsgs) != MaxBatchMessages {
+		t.Fatalf("exact %d batch failed: len=%d err=%v", MaxBatchMessages, len(exactMsgs), err)
+	}
+}
+
+func TestDecimalAndWeightOverflowGuards(t *testing.T) {
+	for _, tc := range []struct {
+		s     string
+		scale int
+	}{
+		{"99999999999999999", 2},
+		{"92233720368547758.08", 2},
+		{"-92233720368547758.09", 2},
+		{"1.00", -1},
+		{"1.00", 19},
+	} {
+		if _, err := ParseDecimalInt64(tc.s, tc.scale); err == nil {
+			t.Fatalf("expected ParseDecimalInt64(%q, %d) overflow/scale error", tc.s, tc.scale)
+		}
+	}
+
+	// Exact MinInt64 / MaxInt64 boundaries at scale=2
+	maxV, err := ParseDecimalInt64("92233720368547758.07", 2)
+	if err != nil || maxV != math.MaxInt64 {
+		t.Fatalf("MaxInt64 parse got %d, %v", maxV, err)
+	}
+	minV, err := ParseDecimalInt64("-92233720368547758.08", 2)
+	if err != nil || minV != math.MinInt64 {
+		t.Fatalf("MinInt64 parse got %d, %v", minV, err)
+	}
+	if got := FormatDecimalInt64(math.MinInt64, 2); got != "-92233720368547758.08" {
+		t.Fatalf("FormatDecimalInt64(MinInt64, 2) = %q", got)
+	}
+
+	// ChargeableWeightHundredthsKg must not wrap negative on huge dims or MaxInt64 actual weight
+	_, vol, chg := ChargeableWeightHundredthsKg(math.MaxInt64-10, [][3]int64{{1000000, 1000000, 1000000}}, []int64{1000}, 6000)
+	if vol != math.MaxInt64 || chg != math.MaxInt64 {
+		t.Fatalf("expected saturated MaxInt64 vol/chg, got vol=%d chg=%d", vol, chg)
+	}
+	_, volNeg, chgNeg := ChargeableWeightHundredthsKg(100, [][3]int64{{-100, 100, 100}}, []int64{1}, 6000)
+	if volNeg != 0 || chgNeg != 100 {
+		t.Fatalf("expected negative dim ignored, got vol=%d chg=%d", volNeg, chgNeg)
+	}
+
+	// Check() catches int64 overflow in RTD sums
+	overFWB := strings.Join([]string{
+		"FWB/16",
+		"176-12345675DXBLHR/T1K10.00",
+		"RTD/1/P" + strconv.FormatInt(math.MaxInt64, 10) + "/K92233720368547758.00/CQ/W10.00/R1.00/T10.00/NG/OPTICAL SCANNERS",
+		"RTD/2/P2/K10.00/CQ/W10.00/R1.00/T10.00",
+		"PPD/WT20.00",
+		"OCI/DE/SHP/T/DE123456",
+	}, "\n")
+	rep, err := Check([]byte(overFWB))
+	if err != nil {
+		t.Fatalf("Check error: %v", err)
+	}
+	if rep.OK {
+		t.Fatalf("expected Check OK=false on int64 overflow")
+	}
+	hasOverflow := false
+	for _, d := range rep.Diagnostics {
+		if d.Code == "ERR_NUMERIC_OVERFLOW" {
+			hasOverflow = true
+		}
+	}
+	if !hasOverflow {
+		t.Fatalf("expected ERR_NUMERIC_OVERFLOW diagnostic, got %+v", rep.Diagnostics)
 	}
 }

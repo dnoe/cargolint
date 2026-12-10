@@ -463,6 +463,28 @@ func TestCLIMCPAllToolsAndErrors(t *testing.T) {
 	}
 }
 
+func TestCLIHardeningSizeAndQueryEscape(t *testing.T) {
+	var gotQuery string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotQuery = r.URL.RawQuery
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer srv.Close()
+
+	t.Setenv("CARGOHOOK_API_KEY", "ch_test_123")
+	var out, errBuf bytes.Buffer
+	if c := run([]string{"convert", "--api", "--to", "xml&extra=1", "--endpoint", srv.URL, "-"}, strings.NewReader(testFWB), &out, &errBuf, srv.Client()); c != 0 {
+		t.Fatalf("convert failed: %d %s", c, errBuf.String())
+	}
+	if gotQuery != "to=xml%26extra%3D1" {
+		t.Fatalf("expected escaped query, got %q", gotQuery)
+	}
+
+	if _, err := readLimited(bytes.NewReader(make([]byte, 1024)), 512); err == nil {
+		t.Fatalf("expected size limit error")
+	}
+}
+
 func mustJSON(t *testing.T, s string) string {
 	t.Helper()
 	b, err := json.Marshal(s)

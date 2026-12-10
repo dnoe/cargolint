@@ -8,9 +8,13 @@ import (
 )
 
 var (
-	ErrEmptyMessage     = errors.New("empty Cargo-IMP message")
-	ErrUnknownMsgHeader = errors.New("missing or unrecognized Cargo-IMP / Type B message header")
+	ErrEmptyMessage       = errors.New("empty Cargo-IMP message")
+	ErrUnknownMsgHeader   = errors.New("missing or unrecognized Cargo-IMP / Type B message header")
+	ErrBatchLimitExceeded = errors.New("batch exceeds maximum of 250 messages")
 )
+
+// MaxBatchMessages bounds the maximum number of messages returned from a single Type B batch.
+const MaxBatchMessages = 250
 
 var (
 	reMsgVersioned = regexp.MustCompile(`^([A-Z]{3})/([0-9]{1,2})$`)
@@ -50,29 +54,62 @@ func NormalizeLines(raw []byte) []string {
 	return out
 }
 
-// SplitMessages splits a multi-message SITA/ARINC Type B digest into individual message buffers.
+// SplitMessages splits a multi-message SITA/ARINC Type B digest into individual message buffers,
+// capped at MaxBatchMessages.
 func SplitMessages(raw []byte) [][]byte {
+	msgs, _ := splitMessages(raw, MaxBatchMessages)
+	return msgs
+}
+
+// SplitMessagesBounded splits a multi-message SITA/ARINC Type B digest into individual message buffers,
+// returning ErrBatchLimitExceeded if the digest contains more than maxMessages messages.
+func SplitMessagesBounded(raw []byte, maxMessages int) ([][]byte, error) {
+	if maxMessages <= 0 {
+		maxMessages = MaxBatchMessages
+	}
+	msgs, exceeded := splitMessages(raw, maxMessages)
+	if exceeded {
+		return nil, ErrBatchLimitExceeded
+	}
+	return msgs, nil
+}
+
+func splitMessages(raw []byte, maxMessages int) ([][]byte, bool) {
+	if maxMessages <= 0 {
+		maxMessages = MaxBatchMessages
+	}
 	b := bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF})
-	// First split on ASCII ETX (0x03) if present.
+	// First split on ASCII ETX (0x03) if present without allocating a slice for all delimiters.
 	if bytes.IndexByte(b, 0x03) >= 0 {
-		parts := bytes.Split(b, []byte{0x03})
 		var msgs [][]byte
-		for _, p := range parts {
-			if len(bytes.TrimSpace(p)) > 0 {
-				msgs = append(msgs, bytes.TrimSpace(p))
+		rem := b
+		for len(rem) > 0 {
+			var part []byte
+			if idx := bytes.IndexByte(rem, 0x03); idx >= 0 {
+				part = rem[:idx]
+				rem = rem[idx+1:]
+			} else {
+				part = rem
+				rem = nil
+			}
+			trimmed := bytes.TrimSpace(part)
+			if len(trimmed) > 0 {
+				if len(msgs) >= maxMessages {
+					return msgs, true
+				}
+				msgs = append(msgs, trimmed)
 			}
 		}
 		if len(msgs) > 0 {
-			return msgs
+			return msgs, false
 		}
 	}
 
-	lines := NormalizeLines(b)
 	var msgs [][]byte
 	var cur []string
 	hasBody := false
 
-	flush := func() {
+	flush := func() bool {
 		for len(cur) > 0 && strings.TrimSpace(cur[0]) == "" {
 			cur = cur[1:]
 		}
@@ -80,25 +117,56 @@ func SplitMessages(raw []byte) [][]byte {
 			cur = cur[:len(cur)-1]
 		}
 		if len(cur) > 0 {
+			if len(msgs) >= maxMessages {
+				cur = nil
+				hasBody = false
+				return false
+			}
 			msgs = append(msgs, []byte(strings.Join(cur, "\n")))
 		}
 		cur = nil
 		hasBody = false
+		return true
 	}
 
-	for i := 0; i < len(lines); i++ {
-		ln := strings.TrimSpace(lines[i])
+	// Stream lines from b so oversized >maxMessages batches short-circuit in O(1) memory.
+	for pos := 0; pos <= len(b); {
+		if pos == len(b) {
+			// Emit trailing empty line only when b ended with a newline, matching strings.Split;
+			// empty trailing lines are no-ops for cur when empty, so we can stop here.
+			break
+		}
+		end := pos
+		for end < len(b) && b[end] != '\n' && b[end] != '\r' {
+			end++
+		}
+		rawLine := cleanControlLine(b[pos:end])
+		if end < len(b) {
+			if b[end] == '\r' && end+1 < len(b) && b[end+1] == '\n' {
+				pos = end + 2
+			} else {
+				pos = end + 1
+			}
+		} else {
+			pos = end
+		}
+
+		ln := strings.TrimSpace(rawLine)
 		if isTypeBFramingEnd(ln) {
 			if len(cur) > 0 {
-				flush()
+				if !flush() {
+					return msgs, true
+				}
 			}
 			continue
 		}
 		if isTypeBFramingStart(ln) {
 			if hasBody && len(cur) > 0 {
-				flush()
+				if !flush() {
+					return msgs, true
+				}
 			}
-			cur = append(cur, lines[i])
+			cur = append(cur, rawLine)
 			continue
 		}
 		if ln == "" {
@@ -108,17 +176,32 @@ func SplitMessages(raw []byte) [][]byte {
 			continue
 		}
 		if hasBody && (reTypeBPrio.MatchString(ln) || isMsgStartLine(ln)) {
-			flush()
+			if !flush() {
+				return msgs, true
+			}
 		}
 		if reMsgVersioned.MatchString(ln) || opMsgTypes[ln] {
 			hasBody = true
 		}
-		cur = append(cur, lines[i])
+		cur = append(cur, rawLine)
 	}
 	if len(cur) > 0 {
-		flush()
+		if !flush() {
+			return msgs, true
+		}
 	}
-	return msgs
+	return msgs, false
+}
+
+func cleanControlLine(line []byte) string {
+	s := string(line)
+	s = strings.Map(func(r rune) rune {
+		if r == 0x01 || r == 0x02 || r == 0x03 || r == 0x00 {
+			return -1
+		}
+		return r
+	}, s)
+	return strings.TrimRight(s, " \t")
 }
 
 func isMsgStartLine(ln string) bool {

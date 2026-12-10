@@ -3,6 +3,8 @@ package cimp
 import (
 	"errors"
 	"fmt"
+	"math"
+	"math/big"
 	"regexp"
 	"strconv"
 	"strings"
@@ -59,10 +61,14 @@ func ValidateULD(code string) bool {
 
 // ParseDecimalInt64 parses a non-negative or signed decimal string into exact int64 scaled by 10^scale.
 func ParseDecimalInt64(s string, scale int) (int64, error) {
+	if scale < 0 || scale > 18 {
+		return 0, fmt.Errorf("invalid decimal scale %d", scale)
+	}
 	s = strings.TrimSpace(s)
 	if s == "" {
 		return 0, errors.New("empty decimal")
 	}
+	orig := s
 	neg := false
 	switch s[0] {
 	case '-':
@@ -76,7 +82,7 @@ func ParseDecimalInt64(s string, scale int) (int64, error) {
 	}
 	parts := strings.Split(s, ".")
 	if len(parts) > 2 {
-		return 0, fmt.Errorf("invalid decimal %q", s)
+		return 0, fmt.Errorf("invalid decimal %q", orig)
 	}
 	intPart := parts[0]
 	fracPart := ""
@@ -87,7 +93,7 @@ func ParseDecimalInt64(s string, scale int) (int64, error) {
 		intPart = "0"
 	}
 	if !isAllDigits(intPart) || (fracPart != "" && !isAllDigits(fracPart)) {
-		return 0, fmt.Errorf("invalid decimal %q", s)
+		return 0, fmt.Errorf("invalid decimal %q", orig)
 	}
 	if len(fracPart) > scale {
 		fracPart = fracPart[:scale]
@@ -110,11 +116,23 @@ func ParseDecimalInt64(s string, scale int) (int64, error) {
 	for i := 0; i < scale; i++ {
 		mult *= 10
 	}
-	res := iv*mult + fv
-	if neg {
-		res = -res
+	if iv > math.MaxInt64/mult {
+		return 0, fmt.Errorf("decimal %q overflows int64", orig)
 	}
-	return res, nil
+	scaled := iv * mult
+	if neg {
+		if fv == 0 {
+			return -scaled, nil
+		}
+		if scaled > math.MaxInt64-(fv-1) {
+			return 0, fmt.Errorf("decimal %q overflows int64", orig)
+		}
+		return -scaled - fv, nil
+	}
+	if scaled > math.MaxInt64-fv {
+		return 0, fmt.Errorf("decimal %q overflows int64", orig)
+	}
+	return scaled + fv, nil
 }
 
 // FormatDecimalInt64 formats an int64 scaled by 10^scale as a clean decimal string.
@@ -122,19 +140,35 @@ func FormatDecimalInt64(v int64, scale int) string {
 	if scale <= 0 {
 		return strconv.FormatInt(v, 10)
 	}
-	mult := int64(1)
+	if scale > 18 {
+		scale = 18
+	}
+	mult := uint64(1)
 	for i := 0; i < scale; i++ {
 		mult *= 10
 	}
 	sign := ""
+	var mag uint64
 	if v < 0 {
 		sign = "-"
-		v = -v
+		mag = uint64(-(v + 1)) + 1
+	} else {
+		mag = uint64(v)
 	}
-	whole := v / mult
-	frac := v % mult
+	whole := mag / mult
+	frac := mag % mult
 	fmtStr := fmt.Sprintf("%%s%%d.%%0%dd", scale)
 	return fmt.Sprintf(fmtStr, sign, whole, frac)
+}
+
+func addInt64Checked(a, b int64) (int64, bool) {
+	if b > 0 && a > math.MaxInt64-b {
+		return 0, false
+	}
+	if b < 0 && a < math.MinInt64-b {
+		return 0, false
+	}
+	return a + b, true
 }
 
 // ChargeableWeightHundredthsKg computes exact int64 actual, volumetric, and chargeable weights (in 0.01 kg)
@@ -143,18 +177,33 @@ func ChargeableWeightHundredthsKg(actualHundredths int64, dimsCM [][3]int64, pie
 	if divisor <= 0 {
 		divisor = 6000
 	}
-	var totalVolCm3 int64
+	totalVolCm3 := new(big.Int)
+	term := new(big.Int)
 	for i, d := range dimsCM {
+		if d[0] <= 0 || d[1] <= 0 || d[2] <= 0 {
+			continue
+		}
 		qty := int64(1)
 		if i < len(pieces) && pieces[i] > 0 {
 			qty = pieces[i]
 		}
-		totalVolCm3 += qty * d[0] * d[1] * d[2]
+		term.SetInt64(qty)
+		term.Mul(term, big.NewInt(d[0]))
+		term.Mul(term, big.NewInt(d[1]))
+		term.Mul(term, big.NewInt(d[2]))
+		totalVolCm3.Add(totalVolCm3, term)
 	}
 	// Convert cm3 / divisor (kg) into hundredths of kg: (totalVolCm3 * 100 + divisor - 1) / divisor
 	volHundredths := int64(0)
-	if totalVolCm3 > 0 {
-		volHundredths = (totalVolCm3*100 + divisor - 1) / divisor
+	if totalVolCm3.Sign() > 0 {
+		totalVolCm3.Mul(totalVolCm3, big.NewInt(100))
+		totalVolCm3.Add(totalVolCm3, big.NewInt(divisor-1))
+		totalVolCm3.Div(totalVolCm3, big.NewInt(divisor))
+		if totalVolCm3.IsInt64() {
+			volHundredths = totalVolCm3.Int64()
+		} else {
+			volHundredths = math.MaxInt64
+		}
 	}
 	rawMax := actualHundredths
 	if volHundredths > rawMax {
@@ -167,6 +216,8 @@ func ChargeableWeightHundredthsKg(actualHundredths int64, dimsCM [][3]int64, pie
 	rem := rawMax % 50
 	if rem == 0 {
 		chargeable = rawMax
+	} else if rawMax > math.MaxInt64-(50-rem) {
+		chargeable = math.MaxInt64
 	} else {
 		chargeable = rawMax + (50 - rem)
 	}
@@ -270,9 +321,17 @@ func Check(raw []byte) (*CheckReport, error) {
 		if ln.Section == "AWB" {
 			for _, f := range ln.Fields {
 				if m := rePCSWt.FindStringSubmatch(f); len(m) == 4 {
-					pcs, _ := strconv.ParseInt(m[1], 10, 64)
-					wt, err := ParseDecimalInt64(m[3], 2)
-					if err == nil {
+					pcs, errPcs := strconv.ParseInt(m[1], 10, 64)
+					wt, errWt := ParseDecimalInt64(m[3], 2)
+					if errPcs != nil || errWt != nil {
+						rep.OK = false
+						rep.Diagnostics = append(rep.Diagnostics, Diagnostic{
+							Severity: "error",
+							Code:     "ERR_NUMERIC_OVERFLOW",
+							Line:     ln.Number,
+							Message:  fmt.Sprintf("AWB pieces/weight %q exceeds int64 range", f),
+						})
+					} else {
 						hdrPieces = pcs
 						hdrWeightHundredths = wt
 						hdrWeightUnit = m[2]
@@ -340,12 +399,35 @@ func Check(raw []byte) (*CheckReport, error) {
 					continue
 				}
 				if m := reRTDPcs.FindStringSubmatch(f); len(m) == 2 {
-					p, _ := strconv.ParseInt(m[1], 10, 64)
-					rtdPieces += p
+					p, err := strconv.ParseInt(m[1], 10, 64)
+					var ok bool
+					if err == nil {
+						rtdPieces, ok = addInt64Checked(rtdPieces, p)
+					}
+					if err != nil || !ok {
+						rep.OK = false
+						rep.Diagnostics = append(rep.Diagnostics, Diagnostic{
+							Severity: "error",
+							Code:     "ERR_NUMERIC_OVERFLOW",
+							Line:     ln.Number,
+							Message:  fmt.Sprintf("RTD piece count %q overflows int64", f),
+						})
+					}
 				} else if m := reRTDWt.FindStringSubmatch(f); len(m) == 3 {
 					w, err := ParseDecimalInt64(m[2], 2)
+					var ok bool
 					if err == nil {
-						rtdWeightHundredths += w
+						rtdWeightHundredths, ok = addInt64Checked(rtdWeightHundredths, w)
+					}
+					if err != nil || !ok {
+						rep.OK = false
+						rep.Diagnostics = append(rep.Diagnostics, Diagnostic{
+							Severity: "error",
+							Code:     "ERR_NUMERIC_OVERFLOW",
+							Line:     ln.Number,
+							Message:  fmt.Sprintf("RTD weight %q overflows int64", f),
+						})
+					} else {
 						if rtdWeightUnit == "" {
 							rtdWeightUnit = m[1]
 						} else if rtdWeightUnit != m[1] {
@@ -354,8 +436,18 @@ func Check(raw []byte) (*CheckReport, error) {
 					}
 				} else if strings.HasPrefix(f, "T") && len(f) > 1 && isDecimalString(f[1:]) && !strings.Contains(f, "K") && !strings.Contains(f, "L") {
 					c, err := ParseDecimalInt64(f[1:], 2)
+					var ok bool
 					if err == nil {
-						rtdChargeMinor += c
+						rtdChargeMinor, ok = addInt64Checked(rtdChargeMinor, c)
+					}
+					if err != nil || !ok {
+						rep.OK = false
+						rep.Diagnostics = append(rep.Diagnostics, Diagnostic{
+							Severity: "error",
+							Code:     "ERR_NUMERIC_OVERFLOW",
+							Line:     ln.Number,
+							Message:  fmt.Sprintf("RTD charge %q overflows int64", f),
+						})
 					}
 				}
 			}
@@ -363,10 +455,21 @@ func Check(raw []byte) (*CheckReport, error) {
 
 		if ln.Section == "PPD" || ln.Section == "COL" {
 			for _, f := range ln.Fields {
-				if strings.HasPrefix(f, "WT") && len(f) > 2 {
-					if v, err := ParseDecimalInt64(f[2:], 2); err == nil {
-						summaryWeightChargeMinor += v
-						hasSummaryCharge = true
+				if strings.HasPrefix(f, "WT") && len(f) > 2 && isDecimalString(f[2:]) {
+					v, err := ParseDecimalInt64(f[2:], 2)
+					var ok bool
+					if err == nil {
+						summaryWeightChargeMinor, ok = addInt64Checked(summaryWeightChargeMinor, v)
+						hasSummaryCharge = ok
+					}
+					if err != nil || !ok {
+						rep.OK = false
+						rep.Diagnostics = append(rep.Diagnostics, Diagnostic{
+							Severity: "error",
+							Code:     "ERR_NUMERIC_OVERFLOW",
+							Line:     ln.Number,
+							Message:  fmt.Sprintf("summary weight charge %q overflows int64", f),
+						})
 					}
 				}
 			}
