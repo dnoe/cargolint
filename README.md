@@ -25,7 +25,10 @@ cargolint generate --api payload.json
 ## Install
 
 ```sh
+brew install dnoe/tap/cargolint
+# or
 go install github.com/dnoe/cargolint/cmd/cargolint@latest
+go install github.com/dnoe/cargolint/cmd/cargoconform@latest
 ```
 
 ## Quickstart
@@ -68,6 +71,7 @@ CARGOHOOK_API_KEY="ch_test_..." \
 
 ## Protocol Reference Guides (`cargohook.dev/docs`)
 
+- [CargoHook vs. CHAMP Traxon & Descartes GLN](https://cargohook.dev/docs/cargohook-vs-champ-traxon-descartes-gln)
 - [Airline AWB Prefixes & Mod-7 Check Digit Reference](https://cargohook.dev/docs/awb-prefixes-and-mod-7-check-digit)
 - [IATA Special Handling Codes (`SHC`) Directory](https://cargohook.dev/docs/iata-special-handling-codes-shc)
 - [IATA `FSU` Cargo Status & Discrepancy Codes](https://cargohook.dev/docs/iata-fsu-status-and-discrepancy-codes)
@@ -75,6 +79,15 @@ CARGOHOOK_API_KEY="ch_test_..." \
 - [EU ICS2 & US ACAS `FWB`/`FHL` Validation Rules](https://cargohook.dev/docs/eu-ics2-and-us-acas-fwb-fhl-validation)
 - [Cargo-IMP to IATA Cargo-XML & ONE Record Migration](https://cargohook.dev/docs/cargo-imp-to-cargo-xml-and-one-record)
 - [Complete Cargo Docs Index](https://cargohook.dev/docs) · [LLMs.txt](https://cargohook.dev/llms.txt)
+
+## Free Local CLI (`cargolint`) vs. Hosted API (`cargohook.dev`)
+
+| Capability | `cargolint` (MIT CLI / MCP, `$0`) | `cargohook.dev` Hosted API |
+| --- | --- | --- |
+| Best for | Offline Cargo-IMP / Type B validation, AWB Mod-7 checks, PII redaction, and `cargolint mcp` in CI/editors | Production JSON extraction, Cargo-XML / ONE Record JSON-LD translation, and SMTP webhooks |
+| Supported Transforms | Local linting (`check`), `explain`, `awb`, `fmt`, `redact` | Strict Domain JSON (`/v1/parse`), bidirectional Cargo-XML <-> ONE Record (`/v1/convert`), 69-char Cargo-IMP `/v1/generate`, `@in.cargohook.dev` SMTP webhooks |
+| Data Retention | 100% local offline | Volatile-RAM zero payload retention |
+| Pricing & OEM Rights | `$0` (MIT open source) | `$0` Sandbox (250 units/mo); `$19/mo` (`$190/yr`) Starter (2,500 incl + `$0.008`); `$79/mo` Production (15,000 incl + `$0.005`); `$249/mo` Scale (75,000 incl + `$0.003`); `$0/yr` SaaS/OEM embedding |
 
 ## License
 
