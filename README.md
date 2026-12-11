@@ -31,6 +31,27 @@ go install github.com/dnoe/cargolint/cmd/cargolint@latest
 go install github.com/dnoe/cargolint/cmd/cargoconform@latest
 ```
 
+## GitHub Action (Offline CI/CD)
+
+Validate IATA Cargo-IMP (`FWB`, `FHL`, `FSU`, `FFM`, `MVT`) and Type B fixtures directly in GitHub Actions — **100% offline** in your runner with zero API keys and zero data egress:
+
+```yaml
+- name: Validate Cargo-IMP messages
+  uses: dnoe/cargolint@v0
+  with:
+    files: |
+      fixtures/**/*.imp
+      fixtures/**/*.fwb
+```
+
+| Input | Required | Default | Description |
+| --- | --- | --- | --- |
+| `files` | Yes | — | Newline- or space-separated file paths, directories, or globs |
+| `extra-args` | No | `""` | Additional flags passed to `cargolint check` |
+| `version` | No | `"latest"` | Release tag to install (or `source` to build from the action checkout) |
+
+The action emits inline PR file/line annotations (`::error` / `::warning`), writes a Markdown table to the GitHub Actions job summary, and exposes `checked` and `failed` outputs.
+
 ## Quickstart
 
 ```sh
@@ -80,14 +101,22 @@ CARGOHOOK_API_KEY="ch_test_..." \
 - [Cargo-IMP to IATA Cargo-XML & ONE Record Migration](https://cargohook.dev/docs/cargo-imp-to-cargo-xml-and-one-record)
 - [Complete Cargo Docs Index](https://cargohook.dev/docs) · [LLMs.txt](https://cargohook.dev/llms.txt)
 
-## Free Local CLI (`cargolint`) vs. Hosted API (`cargohook.dev`)
+## Free Local CLI & GitHub Action (`cargolint`) vs. Hosted API (`cargohook.dev`)
 
-| Capability | `cargolint` (MIT CLI / MCP, `$0`) | `cargohook.dev` Hosted API |
+| Capability | `cargolint` (MIT CLI / Action / MCP, `$0`) | [`cargohook.dev`](https://cargohook.dev) Hosted API |
 | --- | --- | --- |
-| Best for | Offline Cargo-IMP / Type B validation, AWB Mod-7 checks, PII redaction, and `cargolint mcp` in CI/editors | Production JSON extraction, Cargo-XML / ONE Record JSON-LD translation, and SMTP webhooks |
-| Supported Transforms | Local linting (`check`), `explain`, `awb`, `fmt`, `redact` | Strict Domain JSON (`/v1/parse`), bidirectional Cargo-XML <-> ONE Record (`/v1/convert`), 69-char Cargo-IMP `/v1/generate`, `@in.cargohook.dev` SMTP webhooks |
+| Best for | Offline Cargo-IMP / Type B validation, AWB Mod-7 checks, PII redaction, `dnoe/cargolint@v0` CI gating & `cargolint mcp` in editors | Production JSON extraction, Cargo-XML / ONE Record JSON-LD translation, and SMTP webhooks |
+| Supported Transforms | Local linting (`check`), `explain`, `awb`, `fmt`, `redact`, offline GitHub Action | Strict Domain JSON (`/v1/parse`), bidirectional Cargo-XML <-> ONE Record (`/v1/convert`), 69-char Cargo-IMP `/v1/generate`, `@in.cargohook.dev` SMTP webhooks |
 | Data Retention | 100% local offline | Volatile-RAM zero payload retention |
 | Pricing & OEM Rights | `$0` (MIT open source) | `$0` Sandbox (250 units/mo); `$19/mo` (`$190/yr`) Starter (2,500 incl + `$0.008`); `$79/mo` Production (15,000 incl + `$0.005`); `$249/mo` Scale (75,000 incl + `$0.003`); `$0/yr` SaaS/OEM embedding |
+
+## Composable Webhook Pipeline & Related Tools
+
+When pairing `cargohook.dev` webhooks with downstream TMS, customs, or ERP systems, you can compose optional [isomerica.net](https://isomerica.net) pipeline mix-ins:
+
+- **Webhook Pipeline Mix-Ins:** [sievehook.dev](https://sievehook.dev) / [`sievelint`](https://github.com/dnoe/sievelint) (exact-decimal filtering, deduplication & HMAC verification) · [maphook.dev](https://maphook.dev) / [`maplint`](https://github.com/dnoe/maplint) (deterministic JSON field mapping) · [spoolhook.dev](https://spoolhook.dev) / [`spoolctl`](https://github.com/dnoe/spoolctl) (durable buffering, rate-limited drain & DLQ replay)
+- **Commerce & EDI:** [x12hook.dev](https://x12hook.dev) / [`x12lint`](https://github.com/dnoe/x12lint) (ANSI X12) · [edifacthook.dev](https://edifacthook.dev) / [`edifactlint`](https://github.com/dnoe/edifactlint) (UN/EDIFACT) · [cxmlhook.dev](https://cxmlhook.dev) / [`cxmllint`](https://github.com/dnoe/cxmllint) (cXML) · [zughook.dev](https://zughook.dev) (ZUGFeRD/Factur-X) · [ledeshook.dev](https://ledeshook.dev) / [`ledeslint`](https://github.com/dnoe/ledeslint) (LEDES legal billing) · [as2hook.dev](https://as2hook.dev) (AS2)
+- **Fleet & Hardware:** [ocpphook.dev](https://ocpphook.dev) / [`ocpplint`](https://github.com/dnoe/ocpplint) (OCPP EV charging) · [gpshook.dev](https://gpshook.dev) / [`gpslint`](https://github.com/dnoe/gpslint) (GPS telematics) · [xerhook.dev](https://xerhook.dev) / [`xerlint`](https://github.com/dnoe/xerlint) (Primavera P6 XER)
 
 ## License
 
