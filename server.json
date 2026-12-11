@@ -1,0 +1,22 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.dnoe/cargolint",
+  "title": "CargoLint (IATA Cargo-IMP)",
+  "description": "IATA Cargo-IMP air freight EDI linter, AWB Mod-7 checker & PII redactor MCP server.",
+  "version": "0.1.6",
+  "websiteUrl": "https://cargohook.dev",
+  "repository": {
+    "url": "https://github.com/dnoe/cargolint",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "oci",
+      "identifier": "ghcr.io/dnoe/cargolint:0.1.6",
+      "runtimeHint": "docker",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}
