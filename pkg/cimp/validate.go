@@ -230,6 +230,15 @@ func Check(raw []byte) (*CheckReport, error) {
 	if err != nil {
 		return nil, err
 	}
+	return CheckEnvelope(env)
+}
+
+// CheckEnvelope runs full structural, mathematical (int64), AWB Mod-7, ULD, and EU ICS2 readiness
+// validation on an already-parsed Envelope.
+func CheckEnvelope(env *Envelope) (*CheckReport, error) {
+	if env == nil {
+		return nil, ErrEmptyMessage
+	}
 	rep := &CheckReport{
 		OK:          true,
 		MessageType: env.MessageType,

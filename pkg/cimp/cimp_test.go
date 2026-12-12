@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"math"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -1035,6 +1036,38 @@ func TestNIT636AndNIT637CimpChecksWrapAndRedact(t *testing.T) {
 	for _, want := range []string{"VC0.00", "AWC0.00", "MYC0.00", "ACC/REDACTED ACC INFO", "CER/REDACTED CER INFO", "ISU/REDACTED ISU INFO"} {
 		if !strings.Contains(rs, want) {
 			t.Fatalf("expected %q in redacted output:\n%s", want, rs)
+		}
+	}
+}
+
+func TestCheckEnvelopeMatchesCheck(t *testing.T) {
+	if _, err := CheckEnvelope(nil); !errors.Is(err, ErrEmptyMessage) {
+		t.Fatalf("expected ErrEmptyMessage for nil envelope, got %v", err)
+	}
+
+	samples := [][]byte{
+		[]byte(sampleValidFWB),
+		[]byte(sampleValidFHL),
+		[]byte(sampleInvalidAWBFWB),
+		[]byte(sampleFSU),
+		[]byte(sampleFFM),
+		[]byte(sampleMVT),
+	}
+	for i, raw := range samples {
+		want, err1 := Check(raw)
+		if err1 != nil {
+			t.Fatalf("sample %d Check failed: %v", i, err1)
+		}
+		env, err2 := ParseEnvelope(raw)
+		if err2 != nil {
+			t.Fatalf("sample %d ParseEnvelope failed: %v", i, err2)
+		}
+		got, err3 := CheckEnvelope(env)
+		if err3 != nil {
+			t.Fatalf("sample %d CheckEnvelope failed: %v", i, err3)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("sample %d CheckEnvelope != Check:\ngot:  %+v\nwant: %+v", i, got, want)
 		}
 	}
 }
