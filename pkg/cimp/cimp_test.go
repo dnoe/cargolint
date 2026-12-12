@@ -880,3 +880,161 @@ func TestSplitMessagesDoesNotSplitFNAAckEcho(t *testing.T) {
 		t.Fatalf("expected 2 ZCZC-framed chunks across FNA + FWB, got %d", len(got))
 	}
 }
+
+func TestNIT636AndNIT637CimpChecksWrapAndRedact(t *testing.T) {
+	// 1. Multi-line /NG/ + /NH/ wrap69 preserves /NG/ prefix on wrapped lines and passes Check() via concatenation.
+	fwbWrap := strings.Join([]string{
+		"FWB/16",
+		"176-12345675DXBLHR/T10K1250.50",
+		"RTD/1/P10/K1250.50/CQ/W1250.50/R2.00/T2501.00/NG/OPTICAL LITHOGRAPHY MODULES WITH SPARE ACCESSORIES FOR CLEANROOM WAFER STEPPERS/NH/901380",
+		"PPD/WT2501.00/CT2501.00",
+		"OCI/DE/SHP/T/DE1234567890",
+	}, "\n")
+	// Craft a line where "ACCESSORIES" lands on its own /NG/ continuation line when wrapped at 69 cols:
+	fwbSplitWord := strings.Replace(
+		fwbWrap,
+		"/NG/OPTICAL LITHOGRAPHY MODULES WITH SPARE ACCESSORIES FOR CLEANROOM WAFER STEPPERS/NH/901380",
+		"/NG/PRECISION SEMICONDUCTOR WAFER ALIGNMENT OPTICS AND CUSTOM SPARE\n/NG/ACCESSORIES\n/NH/901380",
+		1,
+	)
+	repConcat, err := Check([]byte(fwbSplitWord))
+	if err != nil || !repConcat.OK {
+		t.Fatalf("expected concatenated multi-line /NG/ to pass ICS2 Check(), got err=%v rep=%+v", err, repConcat)
+	}
+	wrapped, err := Format([]byte(fwbWrap), true)
+	if err != nil {
+		t.Fatalf("Format(wrap69) failed: %v", err)
+	}
+	for _, ln := range strings.Split(strings.TrimSpace(string(wrapped)), "\n") {
+		if len(ln) > 69 {
+			t.Fatalf("wrapped line >69: %d %q", len(ln), ln)
+		}
+	}
+	if strings.Contains(string(wrapped), "\n/FOR CLEANROOM") || strings.Contains(string(wrapped), "\n/ACCESSORIES") || strings.Contains(string(wrapped), "\n/CLEANROOM") {
+		t.Fatalf("wrapLine69 dropped /NG/ prefix before /NH/:\n%s", string(wrapped))
+	}
+	repRound, err := Check(wrapped)
+	if err != nil || !repRound.OK {
+		t.Fatalf("wrapped FWB failed Check(): err=%v rep=%+v\n%s", err, repRound, string(wrapped))
+	}
+
+	// 2. 5-line (32-recipient) Type B header + hyphenated .ORIGIN
+	addrs32 := make([]string, 32)
+	for i := range addrs32 {
+		s := strconv.Itoa(i + 1)
+		for len(s) < 4 {
+			s = "0" + s
+		}
+		addrs32[i] = "FRA" + s
+	}
+	hdr32 := "QK " + strings.Join(addrs32, " ") + "\n.LON-AIR1/12 091230\nMVT\nBA117/09.GVIIA.LHR\nAD1200\n"
+	wrapped32, err := Format([]byte(hdr32), true)
+	if err != nil {
+		t.Fatalf("Format(32 recipients) failed: %v", err)
+	}
+	env32, err := ParseEnvelope(wrapped32)
+	if err != nil {
+		t.Fatalf("ParseEnvelope(5-line 32 recipients) failed: %v\n%s", err, string(wrapped32))
+	}
+	if env32.Header == nil || len(env32.Header.Recipients) != 32 || env32.Header.Origin != "LON-AIR1" {
+		t.Fatalf("unexpected 32-recipient Type B header: %+v", env32.Header)
+	}
+
+	// 3. FFM per-consignment Mod-7 check catches bad AWB on consignment #2+
+	ffmBad2 := strings.Join([]string{
+		"FFM/8",
+		"1/EK001/09/DXB",
+		"176-12345675DXBLHR/T1K10.00/OPTICS",
+		"176-12345679DXBLHR/T2K20.00/LASERS",
+	}, "\n")
+	repFFM, err := Check([]byte(ffmBad2))
+	if err != nil {
+		t.Fatalf("Check(FFM) failed: %v", err)
+	}
+	if repFFM.OK {
+		t.Fatal("expected FFM Check OK=false when consignment #2 has bad check digit")
+	}
+	foundFFMBad := false
+	for _, d := range repFFM.Diagnostics {
+		if d.Code == "ERR_AWB_CHECK_DIGIT" && d.Line == 4 {
+			foundFFMBad = true
+		}
+	}
+	if !foundFFMBad {
+		t.Fatalf("expected ERR_AWB_CHECK_DIGIT on line 4 for consignment #2, got %+v", repFFM.Diagnostics)
+	}
+
+	// 4. FHL multi-house ICS2Ready must be false when house #2 lacks HTS/
+	fhlMultiMissing := strings.Join([]string{
+		"FHL/4",
+		"MBI/176-12345675DXBLHR/T2K20.00",
+		"HBS/HAWB1/DXBLHR/1/K10.00//OPTICAL SCANNERS",
+		"HTS/901380",
+		"OCI/DE/SHP/T/DE123456",
+		"HBS/HAWB2/DXBLHR/1/K10.00//LASER DIODES",
+		"OCI/DE/SHP/T/DE123456",
+	}, "\n")
+	repFHL, err := Check([]byte(fhlMultiMissing))
+	if err != nil {
+		t.Fatalf("Check(FHL) failed: %v", err)
+	}
+	if repFHL.ICS2Ready {
+		t.Fatal("expected FHL ICS2Ready=false when house #2 lacks HTS/")
+	}
+
+	// 5. PPD/COL CT grand-total mismatch
+	fwbBadTotal := strings.Join([]string{
+		"FWB/16",
+		"176-12345675DXBLHR/T1K10.00",
+		"RTD/1/P1/K10.00/CQ/W10.00/R1.00/T10.00/NG/OPTICAL SCANNERS/NH/901380",
+		"PPD/WT10.00/OC5.00/CT99.00",
+		"OCI/DE/SHP/T/DE123456",
+	}, "\n")
+	repTot, err := Check([]byte(fwbBadTotal))
+	if err != nil {
+		t.Fatalf("Check(bad total) failed: %v", err)
+	}
+	if repTot.OK {
+		t.Fatal("expected OK=false on PPD CT mismatch")
+	}
+	foundCT := false
+	for _, d := range repTot.Diagnostics {
+		if d.Code == "ERR_CHARGE_TOTAL_MISMATCH" {
+			foundCT = true
+		}
+	}
+	if !foundCT {
+		t.Fatalf("expected ERR_CHARGE_TOTAL_MISMATCH, got %+v", repTot.Diagnostics)
+	}
+
+	// 6. Redact masks VC, ACC, CER, ISU, OTH and preserves 11-digit SKUs inside RTD /NG/
+	fwbRedact := strings.Join([]string{
+		"FWB/16",
+		"176-12345675DXBLHR/T1K10.00",
+		"RTD/1/P1/K10.00/CQ/W10.00/R1.00/T10.00",
+		"/NG/SKU12345678901 OPTICAL MODULE 01234567890",
+		"PPD/WT10.00/VC55.50/CT65.50",
+		"OTH/P/AWC25.00/MYC12.50",
+		"ACC/SECRET ACCOUNT PAYABLE NOTE",
+		"CER/ALICE SIGNATORY",
+		"ISU/09DEC26/FRANKFURT/HANS MULLER",
+	}, "\n")
+	redOut, err := Redact([]byte(fwbRedact))
+	if err != nil {
+		t.Fatalf("Redact failed: %v", err)
+	}
+	rs := string(redOut)
+	for _, secret := range []string{"55.50", "25.00", "12.50", "SECRET ACCOUNT", "ALICE SIGNATORY", "HANS MULLER"} {
+		if strings.Contains(rs, secret) {
+			t.Fatalf("Redact leaked %q:\n%s", secret, rs)
+		}
+	}
+	if !strings.Contains(rs, "SKU12345678901") || !strings.Contains(rs, "01234567890") {
+		t.Fatalf("Redact corrupted 11-digit SKU in RTD /NG/:\n%s", rs)
+	}
+	for _, want := range []string{"VC0.00", "AWC0.00", "MYC0.00", "ACC/REDACTED ACC INFO", "CER/REDACTED CER INFO", "ISU/REDACTED ISU INFO"} {
+		if !strings.Contains(rs, want) {
+			t.Fatalf("expected %q in redacted output:\n%s", want, rs)
+		}
+	}
+}

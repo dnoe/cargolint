@@ -14,6 +14,21 @@
         {
           "@id": "urn:cargohook:waybill:176-12345675:piece:1",
           "@type": "cargo:Piece",
+          "cargo:dimensions": [
+            {
+              "@type": "cargo:Dimensions",
+              "cargo:grossWeight": {
+                "@type": "cargo:Value",
+                "cargo:numericalValue": 120.00,
+                "cargo:unit": "KGM"
+              },
+              "cargo:height": 60,
+              "cargo:length": 100,
+              "cargo:pieceCount": 10,
+              "cargo:unit": "CMT",
+              "cargo:width": 80
+            }
+          ],
           "cargo:goodsDescription": "INDUSTRIAL VALVES",
           "cargo:grossWeight": {
             "@type": "cargo:Value",
@@ -24,6 +39,15 @@
             "848180"
           ],
           "cargo:pieceCount": 10
+        }
+      ],
+      "cargo:customsInfo": [
+        {
+          "@type": "cargo:CustomsInfo",
+          "cargo:contentCode": "T",
+          "cargo:countryCode": "DE",
+          "cargo:note": "DE1234567890123",
+          "cargo:subjectCode": "SHP"
         }
       ],
       "cargo:originLocation": {

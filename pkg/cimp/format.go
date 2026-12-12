@@ -68,22 +68,25 @@ func wrapLine69(ln string) []string {
 	rem := ln
 	for len(rem) > 69 {
 		// 1. If this segment is already a tagged RTD free-text subfield (/NG/<text> or /NC/<text>)
-		//    with no other subfield slashes, wrap on whitespace preserving the /NG/ or /NC/ tag.
-		if prefix, ok := freeTextSubfieldPrefix(rem); ok && strings.IndexByte(rem[len(prefix):], '/') < 0 {
+		//    whose text extends past col 69 (even if followed by /NH/...), wrap on whitespace preserving /NG/ or /NC/.
+		if prefix, ok := freeTextSubfieldPrefix(rem); ok {
 			body := rem[len(prefix):]
-			maxBody := 69 - len(prefix)
-			cut := strings.LastIndexByte(body[:maxBody+1], ' ')
-			if cut <= 0 {
-				cut = maxBody
+			nextSlash := strings.IndexByte(body, '/')
+			if nextSlash < 0 || len(prefix)+nextSlash > 69 {
+				maxBody := 69 - len(prefix)
+				cut := strings.LastIndexByte(body[:maxBody+1], ' ')
+				if cut <= 0 {
+					cut = maxBody
+				}
+				res = append(res, prefix+strings.TrimRight(body[:cut], " "))
+				rest := strings.TrimLeft(body[cut:], " ")
+				if rest == "" {
+					rem = ""
+					break
+				}
+				rem = prefix + rest
+				continue
 			}
-			res = append(res, prefix+strings.TrimRight(body[:cut], " "))
-			rest := strings.TrimLeft(body[cut:], " ")
-			if rest == "" {
-				rem = ""
-				break
-			}
-			rem = prefix + rest
-			continue
 		}
 
 		// 2. Prefer splitting at a '/' subfield boundary at or before column 69.

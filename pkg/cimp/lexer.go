@@ -20,7 +20,7 @@ var (
 	reMsgVersioned = regexp.MustCompile(`^([A-Z]{3})/([0-9]{1,2})$`)
 	reTypeBPrio    = regexp.MustCompile(`^(QK|QU|QD|QN|QS|QP)(?:\s+[A-Z0-9]{7,8})+$`)
 	reTypeBAddrRow = regexp.MustCompile(`^[A-Z0-9]{7,8}(?:\s+[A-Z0-9]{7,8})*$`)
-	reTypeBOrigin  = regexp.MustCompile(`^\.[A-Z0-9]{7,8}(?:/[A-Z0-9]{1,8})?(?:\s+[A-Z0-9/]{2,16})*$`)
+	reTypeBOrigin  = regexp.MustCompile(`^\.[A-Z0-9-]{7,10}(?:/[A-Z0-9-]{1,12})?(?:\s+[A-Z0-9/-]{2,20})*$`)
 	reAWBExtract   = regexp.MustCompile(`(?:^|[\s/])([0-9]{3})[- ]?([0-9]{7})([0-9])(?:$|[A-Z/\s])`)
 	opMsgTypes     = map[string]bool{"MVT": true, "LDM": true, "UCM": true, "CPM": true, "LIR": true}
 )
@@ -272,8 +272,8 @@ func ParseEnvelope(raw []byte) (*Envelope, error) {
 			Recipients: append([]string(nil), toks[1:]...),
 		}
 		idx++
-		// Up to 3 additional recipient continuation lines before .ORIGIN or message start.
-		for extraRows := 0; extraRows < 3 && idx < end; extraRows++ {
+		// Up to 5 additional recipient continuation lines before .ORIGIN or message start.
+		for extraRows := 0; extraRows < 5 && idx < end; extraRows++ {
 			cand := strings.TrimSpace(lines[idx])
 			if cand == "" || strings.HasPrefix(cand, ".") || isMsgStartLine(cand) || !reTypeBAddrRow.MatchString(cand) {
 				break

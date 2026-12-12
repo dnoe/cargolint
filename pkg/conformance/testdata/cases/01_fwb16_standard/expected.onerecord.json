@@ -21,6 +21,16 @@
         {
           "@id": "urn:cargohook:waybill:176-12345675:piece:1",
           "@type": "cargo:Piece",
+          "cargo:dimensions": [
+            {
+              "@type": "cargo:Dimensions",
+              "cargo:height": 60,
+              "cargo:length": 100,
+              "cargo:pieceCount": 10,
+              "cargo:unit": "CMT",
+              "cargo:width": 80
+            }
+          ],
           "cargo:goodsDescription": "COTTON KNIT T-SHIRTS",
           "cargo:grossWeight": {
             "@type": "cargo:Value",
@@ -34,6 +44,15 @@
         }
       ],
       "cargo:currencyCode": "EUR",
+      "cargo:customsInfo": [
+        {
+          "@type": "cargo:CustomsInfo",
+          "cargo:contentCode": "T",
+          "cargo:countryCode": "DE",
+          "cargo:note": "DE1234567890123",
+          "cargo:subjectCode": "SHP"
+        }
+      ],
       "cargo:originLocation": {
         "@type": "cargo:Location",
         "cargo:code": "DXB"
@@ -55,6 +74,14 @@
         "cargo:unit": "KGM"
       },
       "cargo:totalPieceCount": 10,
+      "cargo:transportMovements": [
+        {
+          "@type": "cargo:TransportMovement",
+          "cargo:carrier": "EK",
+          "cargo:operatingDay": "09",
+          "cargo:transportIdentifier": "EK001"
+        }
+      ],
       "cargo:waybillNumber": "176-12345675",
       "cargo:waybillPrefix": "176",
       "cargo:waybillSerial": "12345675",

@@ -297,8 +297,60 @@ func Check(raw []byte) (*CheckReport, error) {
 		fromNC bool
 	}
 	var goodsDescs []goodsEntry
+	var curNG []string
+	var curNC []string
+	flushRTDGoods := func() {
+		if len(curNG) > 0 {
+			goodsDescs = append(goodsDescs, goodsEntry{text: strings.Join(curNG, " ")})
+			curNG = nil
+		}
+		if len(curNC) > 0 {
+			goodsDescs = append(goodsDescs, goodsEntry{text: strings.Join(curNC, " "), fromNC: true})
+			curNC = nil
+		}
+	}
 
-	for _, ln := range env.Lines {
+	type fhlHouseAudit struct {
+		hawb   string
+		hasHS6 bool
+		hasOCI bool
+	}
+	var fhlHouses []fhlHouseAudit
+	var curFHLHouse *fhlHouseAudit
+	fhlMasterHasOCI := false
+
+	type chargeBucket struct {
+		compSum  int64
+		hasComp  bool
+		ct       int64
+		hasCT    bool
+		overflow bool
+	}
+	chargesByMode := map[string]*chargeBucket{}
+	reportedFirstBadFFM := env.AWB != nil && !env.AWB.Valid
+
+	for idx, ln := range env.Lines {
+		if ln.Section != "RTD" || !ln.IsContinuation {
+			flushRTDGoods()
+		}
+
+		if env.MessageType == "FFM" && idx > 0 && ln.Section != "AGT" && ln.Section != "OCI" && ln.Section != "SHP" && ln.Section != "CNE" {
+			if awb, ok := extractFirstAWB(strings.TrimSpace(ln.Raw)); ok && !awb.Valid {
+				if reportedFirstBadFFM && env.AWB != nil && awb.Formatted == env.AWB.Formatted {
+					reportedFirstBadFFM = false
+				} else {
+					exp, _ := ComputeAWBCheckDigit(awb.Serial)
+					rep.OK = false
+					rep.Diagnostics = append(rep.Diagnostics, Diagnostic{
+						Severity: "error",
+						Code:     "ERR_AWB_CHECK_DIGIT",
+						Line:     ln.Number,
+						Message:  fmt.Sprintf("AWB %s failed Modulo-7 check digit (expected %c, got %s)", awb.Formatted, exp, awb.CheckDigit),
+						Hint:     "Verify 7-digit serial; check digit must equal serial mod 7.",
+					})
+				}
+			}
+		}
 		if ln.Section == "ULD" || (env.MessageType == "FFM" && strings.HasPrefix(strings.TrimSpace(ln.Raw), "ULD/")) {
 			for _, f := range ln.Fields {
 				if f == "ULD" || f == "" {
@@ -343,12 +395,20 @@ func Check(raw []byte) (*CheckReport, error) {
 
 		if ln.Section == "OCI" {
 			hasOCI = true
+			if curFHLHouse != nil {
+				curFHLHouse.hasOCI = true
+			} else {
+				fhlMasterHasOCI = true
+			}
 		}
 
 		if ln.Section == "HTS" {
 			for _, f := range ln.Fields {
 				if reHS6.MatchString(strings.TrimSpace(f)) {
 					hasHS6 = true
+					if curFHLHouse != nil {
+						curFHLHouse.hasHS6 = true
+					}
 				}
 			}
 		}
@@ -361,6 +421,14 @@ func Check(raw []byte) (*CheckReport, error) {
 			}
 		}
 
+		if ln.Section == "HBS" && !ln.IsContinuation {
+			hawb := ""
+			if len(ln.Fields) >= 2 {
+				hawb = strings.TrimSpace(ln.Fields[1])
+			}
+			fhlHouses = append(fhlHouses, fhlHouseAudit{hawb: hawb})
+			curFHLHouse = &fhlHouses[len(fhlHouses)-1]
+		}
 		if ln.Section == "HBS" && len(ln.Fields) >= 6 {
 			// Check final field of HBS line if descriptive text is present (skip numeric SLAC / weight tokens).
 			last := strings.TrimSpace(ln.Fields[len(ln.Fields)-1])
@@ -385,7 +453,11 @@ func Check(raw []byte) (*CheckReport, error) {
 					if (f == "NG" || f == "NC") && i+1 < len(ln.Fields) {
 						desc := strings.TrimSpace(ln.Fields[i+1])
 						if desc != "" {
-							goodsDescs = append(goodsDescs, goodsEntry{text: desc, fromNC: f == "NC"})
+							if f == "NC" {
+								curNC = append(curNC, desc)
+							} else {
+								curNG = append(curNG, desc)
+							}
 						}
 					} else if f == "NH" && i+1 < len(ln.Fields) {
 						hs := strings.TrimSpace(ln.Fields[i+1])
@@ -454,27 +526,71 @@ func Check(raw []byte) (*CheckReport, error) {
 		}
 
 		if ln.Section == "PPD" || ln.Section == "COL" {
-			for _, f := range ln.Fields {
-				if strings.HasPrefix(f, "WT") && len(f) > 2 && isDecimalString(f[2:]) {
+			cb := chargesByMode[ln.Section]
+			if cb == nil {
+				cb = &chargeBucket{}
+				chargesByMode[ln.Section] = cb
+			}
+			for _, rawF := range ln.Fields {
+				f := strings.TrimSpace(rawF)
+				if len(f) <= 2 || !isDecimalString(f[2:]) {
+					continue
+				}
+				tag := f[:2]
+				switch tag {
+				case "WT", "VC", "TX", "OA", "OC":
 					v, err := ParseDecimalInt64(f[2:], 2)
-					var ok bool
+					var okSum bool
 					if err == nil {
-						summaryWeightChargeMinor, ok = addInt64Checked(summaryWeightChargeMinor, v)
-						hasSummaryCharge = ok
+						cb.compSum, okSum = addInt64Checked(cb.compSum, v)
+						cb.hasComp = true
 					}
-					if err != nil || !ok {
+					if err != nil || !okSum {
+						cb.overflow = true
 						rep.OK = false
 						rep.Diagnostics = append(rep.Diagnostics, Diagnostic{
 							Severity: "error",
 							Code:     "ERR_NUMERIC_OVERFLOW",
 							Line:     ln.Number,
-							Message:  fmt.Sprintf("summary weight charge %q overflows int64", f),
+							Message:  fmt.Sprintf("summary charge %q overflows int64", f),
 						})
+						continue
+					}
+					if tag == "WT" {
+						var okW bool
+						summaryWeightChargeMinor, okW = addInt64Checked(summaryWeightChargeMinor, v)
+						if !okW {
+							rep.OK = false
+							rep.Diagnostics = append(rep.Diagnostics, Diagnostic{
+								Severity: "error",
+								Code:     "ERR_NUMERIC_OVERFLOW",
+								Line:     ln.Number,
+								Message:  fmt.Sprintf("summary weight charge %q overflows int64", f),
+							})
+						} else {
+							hasSummaryCharge = true
+						}
+					}
+				case "CT":
+					v, err := ParseDecimalInt64(f[2:], 2)
+					if err != nil {
+						cb.overflow = true
+						rep.OK = false
+						rep.Diagnostics = append(rep.Diagnostics, Diagnostic{
+							Severity: "error",
+							Code:     "ERR_NUMERIC_OVERFLOW",
+							Line:     ln.Number,
+							Message:  fmt.Sprintf("summary grand total %q overflows int64", f),
+						})
+					} else {
+						cb.ct = v
+						cb.hasCT = true
 					}
 				}
 			}
 		}
 	}
+	flushRTDGoods()
 
 	if env.MessageType == "FWB" && hasHdrWt && hasRTD {
 		unitMismatch := rtdMixedUnits || (hdrWeightUnit != "" && rtdWeightUnit != "" && hdrWeightUnit != rtdWeightUnit)
@@ -519,6 +635,20 @@ func Check(raw []byte) (*CheckReport, error) {
 		}
 	}
 
+	if env.MessageType == "FWB" {
+		for _, mode := range []string{"PPD", "COL"} {
+			if cb := chargesByMode[mode]; cb != nil && !cb.overflow && cb.hasComp && cb.hasCT && cb.compSum != cb.ct {
+				rep.OK = false
+				rep.Diagnostics = append(rep.Diagnostics, Diagnostic{
+					Severity: "error",
+					Code:     "ERR_CHARGE_TOTAL_MISMATCH",
+					Message: fmt.Sprintf("%s component charges (%s) do not equal CT grand total (%s)",
+						mode, FormatDecimalInt64(cb.compSum, 2), FormatDecimalInt64(cb.ct, 2)),
+				})
+			}
+		}
+	}
+
 	// EU ICS2 / US ACAS readiness checks for FWB and FHL.
 	if env.MessageType == "FWB" || env.MessageType == "FHL" {
 		isMasterConsolidation := false
@@ -527,21 +657,57 @@ func Check(raw []byte) (*CheckReport, error) {
 				isMasterConsolidation = true
 			}
 		}
-		if !hasOCI {
-			rep.ICS2Ready = false
-			rep.Diagnostics = append(rep.Diagnostics, Diagnostic{
-				Severity: "warning",
-				Code:     "WARN_ICS2_MISSING_OCI",
-				Message:  "no OCI customs/security control segment found (EORI, RA, KC, or SPX recommended for EU ICS2)",
-			})
-		}
-		if !hasHS6 && !isMasterConsolidation {
-			rep.ICS2Ready = false
-			rep.Diagnostics = append(rep.Diagnostics, Diagnostic{
-				Severity: "warning",
-				Code:     "WARN_ICS2_MISSING_HS6",
-				Message:  "no 6-digit+ Harmonized System code (/NH/ or HTS/) found; EU ICS2 Release 3 requires HS-6 for commercial goods",
-			})
+		if env.MessageType == "FHL" && len(fhlHouses) > 0 {
+			allHaveOCI := fhlMasterHasOCI
+			if !allHaveOCI {
+				allHaveOCI = true
+				for _, h := range fhlHouses {
+					if !h.hasOCI {
+						allHaveOCI = false
+						break
+					}
+				}
+			}
+			allHaveHS6 := true
+			for _, h := range fhlHouses {
+				if !h.hasHS6 {
+					allHaveHS6 = false
+					break
+				}
+			}
+			if !allHaveOCI {
+				rep.ICS2Ready = false
+				rep.Diagnostics = append(rep.Diagnostics, Diagnostic{
+					Severity: "warning",
+					Code:     "WARN_ICS2_MISSING_OCI",
+					Message:  "no OCI customs/security control segment found (EORI, RA, KC, or SPX recommended for EU ICS2)",
+				})
+			}
+			if !allHaveHS6 {
+				rep.ICS2Ready = false
+				rep.Diagnostics = append(rep.Diagnostics, Diagnostic{
+					Severity: "warning",
+					Code:     "WARN_ICS2_MISSING_HS6",
+					Message:  "every FHL house consignment requires a 6-digit+ Harmonized System code (HTS/) for EU ICS2 Release 3",
+				})
+			}
+		} else {
+			if !hasOCI {
+				rep.ICS2Ready = false
+				rep.Diagnostics = append(rep.Diagnostics, Diagnostic{
+					Severity: "warning",
+					Code:     "WARN_ICS2_MISSING_OCI",
+					Message:  "no OCI customs/security control segment found (EORI, RA, KC, or SPX recommended for EU ICS2)",
+				})
+			}
+			if !hasHS6 && !isMasterConsolidation {
+				rep.ICS2Ready = false
+				rep.Diagnostics = append(rep.Diagnostics, Diagnostic{
+					Severity: "warning",
+					Code:     "WARN_ICS2_MISSING_HS6",
+					Message:  "no 6-digit+ Harmonized System code (/NH/ or HTS/) found; EU ICS2 Release 3 requires HS-6 for commercial goods",
+				})
+			}
 		}
 		for _, g := range goodsDescs {
 			if env.MessageType == "FWB" && (g.fromNC || isConsolidationMarker(g.text)) && isConsolidationMarker(g.text) {

@@ -17,6 +17,15 @@
         "cargo:name": "LONDON LABS LTD",
         "cargo:street": "22 FLEET ST"
       },
+      "cargo:customsInfo": [
+        {
+          "@type": "cargo:CustomsInfo",
+          "cargo:contentCode": "T",
+          "cargo:countryCode": "DE",
+          "cargo:note": "DE99887766",
+          "cargo:subjectCode": "SHP"
+        }
+      ],
       "cargo:goodsDescription": "OPTICAL SCANNER OPTICAL LASER SCANNERS",
       "cargo:hsCodes": [
         "901380"

@@ -27,21 +27,46 @@
         }
       ],
       "cargo:currencyCode": "USD",
+      "cargo:customsInfo": [
+        {
+          "@type": "cargo:CustomsInfo",
+          "cargo:contentCode": "T",
+          "cargo:countryCode": "DE",
+          "cargo:note": "DE1234567890123",
+          "cargo:subjectCode": "SHP"
+        }
+      ],
+      "cargo:executionDate": "09DEC26",
+      "cargo:executionLocation": "DXB",
       "cargo:originLocation": {
         "@type": "cargo:Location",
         "cargo:code": "DXB"
       },
+      "cargo:otherServiceInfo": [
+        "URGENT CLEANROOM DELIVERY"
+      ],
+      "cargo:specialServiceRequests": [
+        "KEEP DRY"
+      ],
       "cargo:totalGrossWeight": {
         "@type": "cargo:Value",
         "cargo:numericalValue": 250.25,
         "cargo:unit": "LBR"
       },
       "cargo:totalPieceCount": 2,
+      "cargo:transportMovements": [
+        {
+          "@type": "cargo:TransportMovement",
+          "cargo:carrier": "EK",
+          "cargo:operatingDay": "10",
+          "cargo:transportIdentifier": "EK002"
+        }
+      ],
       "cargo:waybillNumber": "176-12345675",
       "cargo:waybillPrefix": "176",
       "cargo:waybillSerial": "12345675",
       "cargo:waybillType": "Master"
     }
   ],
-  "cargo:idempotencyHash": "b0ed3d9bb5000c4d0fae1f1fb2f8558ce18fde4074bd2b534ddc474b617b698e"
+  "cargo:idempotencyHash": "066559f29f1a23d7c2ec0caa3816a11b072bd033580003708992ba60e0a135ba"
 }

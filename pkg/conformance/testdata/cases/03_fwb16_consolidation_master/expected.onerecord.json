@@ -21,7 +21,17 @@
             "cargo:unit": "KGM"
           },
           "cargo:hsCodes": null,
+          "cargo:natureOfGoods": "CONSOLIDATION",
           "cargo:pieceCount": 10
+        }
+      ],
+      "cargo:customsInfo": [
+        {
+          "@type": "cargo:CustomsInfo",
+          "cargo:contentCode": "T",
+          "cargo:countryCode": "DE",
+          "cargo:note": "DE1234567890123",
+          "cargo:subjectCode": "SHP"
         }
       ],
       "cargo:originLocation": {

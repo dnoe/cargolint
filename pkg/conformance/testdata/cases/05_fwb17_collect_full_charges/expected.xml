@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Waybill xmlns="iata:waybill:1">
   <MessageHeaderDocument>
-    <ID>b0ed3d9bb5000c4d0fae1f1fb2f8558ce18fde4074bd2b534ddc474b617b698e</ID>
+    <ID>066559f29f1a23d7c2ec0caa3816a11b072bd033580003708992ba60e0a135ba</ID>
     <Name>Master Air Waybill</Name>
     <TypeCode>741</TypeCode>
   </MessageHeaderDocument>
@@ -81,7 +81,7 @@
       <LineNumber>1</LineNumber>
       <PieceQuantity>2</PieceQuantity>
       <GrossWeightMeasure unitCode="LBR">250.25</GrossWeightMeasure>
-      <ChargeableWeightMeasure unitCode="KGM">250.25</ChargeableWeightMeasure>
+      <ChargeableWeightMeasure unitCode="LBR">250.25</ChargeableWeightMeasure>
       <RateClassCode>Q</RateClassCode>
       <RateAmount currencyID="USD">4.00</RateAmount>
       <TotalChargeAmount currencyID="USD">1001.00</TotalChargeAmount>

@@ -101,7 +101,7 @@
       {
         "chargeable_weight": {
           "formatted": "250.25",
-          "unit": "K",
+          "unit": "L",
           "weight_hundredths": 25025
         },
         "goods_description": "PRECISION OPTICS",
@@ -137,7 +137,7 @@
     "has_oci": true,
     "ready": true
   },
-  "idempotency_hash": "b0ed3d9bb5000c4d0fae1f1fb2f8558ce18fde4074bd2b534ddc474b617b698e",
+  "idempotency_hash": "066559f29f1a23d7c2ec0caa3816a11b072bd033580003708992ba60e0a135ba",
   "message_type": "FWB",
   "schema": "cargohook.message/v1",
   "version": "17"

@@ -50,7 +50,7 @@
       {
         "chargeable_weight": {
           "formatted": "320.50",
-          "unit": "K",
+          "unit": "L",
           "weight_hundredths": 32050
         },
         "dimensions": [
@@ -93,7 +93,7 @@
     "has_oci": true,
     "ready": true
   },
-  "idempotency_hash": "3fe0bd53d5ccf05a391ace0434da36c55f6d63543350061244b0b22e04598d82",
+  "idempotency_hash": "865375bd3e68a8ace1181b63c95cd2c87c8817fb43fa24ddec0d964a6116966b",
   "message_type": "FWB",
   "schema": "cargohook.message/v1",
   "version": "16"

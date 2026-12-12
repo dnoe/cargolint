@@ -11,7 +11,8 @@ import (
 var (
 	reRedactedAWBSep  = regexp.MustCompile(`([0-9]{3})([- ])([0-9]{7})([0-9])`)
 	reRedactedAWBBare = regexp.MustCompile(`(^|[/\s])([0-9]{3})([0-9]{7})([0-9])($|[A-Z/\s])`)
-	reMonetaryPref    = regexp.MustCompile(`\b(WT|TX|OC|OA|CT|R|T)([0-9]+\.[0-9]{2}|[0-9]{3,})\b`)
+	reMonetaryPref    = regexp.MustCompile(`\b(WT|VC|TX|OC|OA|CT|R|T)([0-9]+\.[0-9]{2}|[0-9]{3,})\b`)
+	reOTHChargePref   = regexp.MustCompile(`([A-Z]{2,3})([0-9]+\.[0-9]{2})`)
 	reAccountSegment  = regexp.MustCompile(`^/(?:[A-Z0-9]{6,20})$`)
 )
 
@@ -76,7 +77,7 @@ func Redact(raw []byte) ([]byte, error) {
 		line := rawLine
 		// Redact AWBs (hyphenated, space-separated, and unhyphenated outside party/OCI/HTS/RTD lines)
 		// while preserving original delimiter and valid Mod-7 check digit.
-		if curSection != "SHP" && curSection != "CNE" && curSection != "NFY" && curSection != "AGT" && curSection != "OCI" && curSection != "HTS" {
+		if curSection != "SHP" && curSection != "CNE" && curSection != "NFY" && curSection != "AGT" && curSection != "OCI" && curSection != "HTS" && curSection != "RTD" {
 			line = redactAWBTokens(line)
 		}
 
@@ -85,13 +86,15 @@ func Redact(raw []byte) ([]byte, error) {
 			line = redactPartyLine(line, curSection, partyLineIdx)
 		case "PPD", "COL":
 			line = reMonetaryPref.ReplaceAllString(line, "${1}0.00")
+		case "OTH":
+			line = reOTHChargePref.ReplaceAllString(line, "${1}0.00")
 		case "RTD":
 			line = redactRTDLine(line)
 		case "CVD":
 			line = redactCVDLine(line)
 		case "HBS":
 			line = redactHBSLine(line)
-		case "OSI", "SSR":
+		case "OSI", "SSR", "ACC", "CER", "ISU":
 			line = redactFreeTextControlLine(line, curSection)
 		case "OCI":
 			parts := strings.Split(line, "/")

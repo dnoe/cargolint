@@ -38,7 +38,7 @@
       {
         "chargeable_weight": {
           "formatted": "100.00",
-          "unit": "K",
+          "unit": "L",
           "weight_hundredths": 10000
         },
         "goods_description": "COTTON KNIT T-SHIRTS",
@@ -77,7 +77,7 @@
     "has_oci": true,
     "ready": true
   },
-  "idempotency_hash": "b35a1952cfc6f6d04e66da4b6baa8af194ca56604ab7ecffcffb7f42febff29b",
+  "idempotency_hash": "7c663a818d3bda08a54d5499de4588369499f8297391eba2ecf47dfc41601f8c",
   "message_type": "FWB",
   "schema": "cargohook.message/v1",
   "version": "16"

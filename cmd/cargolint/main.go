@@ -662,12 +662,12 @@ func handleMCPRequest(req rpcRequest, client *http.Client) rpcResponse {
 					},
 					{
 						"name":        "cargohook_convert",
-						"description": "Call api.cargohook.dev to convert Cargo-IMP or Cargo-XML to 'xml' (XFWB/XFHL/XFSU), 'imp', or 'onerecord' (IATA ONE Record JSON-LD). Requires CARGOHOOK_API_KEY. Free sandbox key at https://cargohook.dev (hosted Cargo-IMP/XML/ONE Record API & @in.cargohook.dev intake).",
+						"description": "Call api.cargohook.dev to convert Cargo-IMP, Cargo-XML, or JSON to 'xml' (XFWB/XFHL/XFSU), 'imp', 'onerecord' (IATA ONE Record JSON-LD), or 'json'. Requires CARGOHOOK_API_KEY. Free sandbox key at https://cargohook.dev (hosted Cargo-IMP/XML/ONE Record API & @in.cargohook.dev intake).",
 						"inputSchema": map[string]any{
 							"type": "object",
 							"properties": map[string]any{
-								"payload": map[string]any{"type": "string"},
-								"to":      map[string]any{"type": "string", "enum": []string{"xml", "imp", "onerecord"}},
+								"payload": map[string]any{"type": []string{"string", "object"}},
+								"to":      map[string]any{"type": "string", "enum": []string{"xml", "imp", "onerecord", "json"}},
 							},
 							"required": []string{"payload", "to"},
 						},
@@ -678,7 +678,7 @@ func handleMCPRequest(req rpcRequest, client *http.Client) rpcResponse {
 						"inputSchema": map[string]any{
 							"type": "object",
 							"properties": map[string]any{
-								"json_payload": map[string]any{"type": "string"},
+								"json_payload": map[string]any{"type": []string{"string", "object"}},
 							},
 							"required": []string{"json_payload"},
 						},
@@ -709,10 +709,18 @@ func mcpTextResult(text string, isErr bool) map[string]any {
 
 func executeMCPTool(name string, args map[string]any, client *http.Client) map[string]any {
 	str := func(k string) string {
-		if v, ok := args[k].(string); ok {
-			return v
+		v, ok := args[k]
+		if !ok || v == nil {
+			return ""
 		}
-		return ""
+		if s, ok := v.(string); ok {
+			return s
+		}
+		b, err := json.Marshal(v)
+		if err != nil {
+			return ""
+		}
+		return string(b)
 	}
 	switch name {
 	case "cargolint_check":

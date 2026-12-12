@@ -14,6 +14,16 @@
         {
           "@id": "urn:cargohook:waybill:176-12345675:piece:1",
           "@type": "cargo:Piece",
+          "cargo:dimensions": [
+            {
+              "@type": "cargo:Dimensions",
+              "cargo:height": 36,
+              "cargo:length": 48,
+              "cargo:pieceCount": 4,
+              "cargo:unit": "INH",
+              "cargo:width": 40
+            }
+          ],
           "cargo:goodsDescription": "OPTICAL SEMICONDUCTOR WAFER STEPPERS",
           "cargo:grossWeight": {
             "@type": "cargo:Value",
@@ -24,6 +34,15 @@
             "901380"
           ],
           "cargo:pieceCount": 4
+        }
+      ],
+      "cargo:customsInfo": [
+        {
+          "@type": "cargo:CustomsInfo",
+          "cargo:contentCode": "T",
+          "cargo:countryCode": "DE",
+          "cargo:note": "DE1234567890123",
+          "cargo:subjectCode": "SHP"
         }
       ],
       "cargo:originLocation": {
@@ -42,5 +61,5 @@
       "cargo:waybillType": "Master"
     }
   ],
-  "cargo:idempotencyHash": "3fe0bd53d5ccf05a391ace0434da36c55f6d63543350061244b0b22e04598d82"
+  "cargo:idempotencyHash": "865375bd3e68a8ace1181b63c95cd2c87c8817fb43fa24ddec0d964a6116966b"
 }

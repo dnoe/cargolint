@@ -485,6 +485,53 @@ func TestCLIHardeningSizeAndQueryEscape(t *testing.T) {
 	}
 }
 
+func TestMCPConvertJSONAndGenerateObjectPayload(t *testing.T) {
+	var seen []struct {
+		query string
+		ct    string
+		body  string
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		seen = append(seen, struct {
+			query string
+			ct    string
+			body  string
+		}{query: r.URL.RawQuery, ct: r.Header.Get("Content-Type"), body: string(b)})
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer srv.Close()
+
+	t.Setenv("CARGOHOOK_ENDPOINT", srv.URL)
+	t.Setenv("CARGOHOOK_API_KEY", "ch_test_mcp2")
+
+	// Schema exposes to="json" and object payloads for cargohook_convert / cargohook_generate
+	listResp := handleMCPRequest(rpcRequest{JSONRPC: "2.0", ID: json.RawMessage("1"), Method: "tools/list"}, srv.Client())
+	listBytes, _ := json.Marshal(listResp)
+	if !strings.Contains(string(listBytes), `"json"`) {
+		t.Fatalf("expected tools/list cargohook_convert enum to include json: %s", string(listBytes))
+	}
+
+	resConv := executeMCPTool("cargohook_convert", map[string]any{
+		"payload": testFWB,
+		"to":      "json",
+	}, srv.Client())
+	if isErr, _ := resConv["isError"].(bool); isErr {
+		t.Fatalf("cargohook_convert to=json failed: %+v", resConv)
+	}
+
+	resGen := executeMCPTool("cargohook_generate", map[string]any{
+		"json_payload": map[string]any{"message_type": "FWB", "version": "16"},
+	}, srv.Client())
+	if isErr, _ := resGen["isError"].(bool); isErr {
+		t.Fatalf("cargohook_generate object json_payload failed: %+v", resGen)
+	}
+
+	if len(seen) != 2 || seen[0].query != "to=json" || !strings.Contains(seen[1].body, `"message_type":"FWB"`) {
+		t.Fatalf("unexpected backend requests from MCP tools: %+v", seen)
+	}
+}
+
 func mustJSON(t *testing.T, s string) string {
 	t.Helper()
 	b, err := json.Marshal(s)
