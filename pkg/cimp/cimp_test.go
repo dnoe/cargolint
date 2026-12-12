@@ -823,3 +823,60 @@ func TestDecimalAndWeightOverflowGuards(t *testing.T) {
 		t.Fatalf("expected ERR_NUMERIC_OVERFLOW diagnostic, got %+v", rep.Diagnostics)
 	}
 }
+
+func TestSplitMessagesDoesNotSplitFNAAckEcho(t *testing.T) {
+	fnaWithFWBEcho := strings.Join([]string{
+		"QK FRAFXLH",
+		".DXBFMEKX 091230",
+		"FNA/1",
+		"ACK/INVALID AWB CHECK DIGIT",
+		"FWB/16",
+		"176-12345675DXBLHR/T1K10.00",
+		"RTD/1/P1/K10.00/CQ/W10.00/R1.00/T10.00/NG/OPTICAL LENSES",
+	}, "\n")
+
+	chunks := SplitMessages([]byte(fnaWithFWBEcho))
+	if len(chunks) != 1 {
+		t.Fatalf("expected FNA/1 echoing FWB/16 to stay 1 chunk, got %d", len(chunks))
+	}
+	env, err := ParseEnvelope(chunks[0])
+	if err != nil {
+		t.Fatalf("ParseEnvelope(FNA) failed: %v", err)
+	}
+	if env.MessageType != "FNA" || env.Version != "1" {
+		t.Fatalf("expected FNA/1 envelope, got %s/%s", env.MessageType, env.Version)
+	}
+
+	fmaWithFWBEcho := strings.Replace(fnaWithFWBEcho, "FNA/1\nACK/INVALID AWB CHECK DIGIT", "FMA/1\nACK/RECEIVED OK", 1)
+	fmaChunks := SplitMessages([]byte(fmaWithFWBEcho))
+	if len(fmaChunks) != 1 {
+		t.Fatalf("expected FMA/1 echoing FWB/16 to stay 1 chunk, got %d", len(fmaChunks))
+	}
+	fmaEnv, err := ParseEnvelope(fmaChunks[0])
+	if err != nil || fmaEnv.MessageType != "FMA" {
+		t.Fatalf("expected FMA envelope, got env=%+v err=%v", fmaEnv, err)
+	}
+
+	// Real subsequent message separated by Type B priority header splits properly into 2 messages.
+	multiTypeB := fnaWithFWBEcho + "\n" + strings.Join([]string{
+		"QK DXBFMEKX",
+		".FRAFXLH 091235",
+		"FWB/16",
+		"176-12345675DXBLHR/T2K20.00",
+	}, "\n")
+	if got := SplitMessages([]byte(multiTypeB)); len(got) != 2 {
+		t.Fatalf("expected 2 chunks across FNA + Type B FWB, got %d", len(got))
+	} else {
+		e0, _ := ParseEnvelope(got[0])
+		e1, _ := ParseEnvelope(got[1])
+		if e0 == nil || e0.MessageType != "FNA" || e1 == nil || e1.MessageType != "FWB" {
+			t.Fatalf("unexpected split types: e0=%+v e1=%+v", e0, e1)
+		}
+	}
+
+	// Same with ZCZC / NNNN framing.
+	multiZCZC := "ZCZC ABC0001\n" + fnaWithFWBEcho + "\nNNNN\nZCZC ABC0002\nFWB/16\n176-12345675DXBLHR/T2K20.00\nNNNN\n"
+	if got := SplitMessages([]byte(multiZCZC)); len(got) != 2 {
+		t.Fatalf("expected 2 ZCZC-framed chunks across FNA + FWB, got %d", len(got))
+	}
+}

@@ -108,6 +108,7 @@ func splitMessages(raw []byte, maxMessages int) ([][]byte, bool) {
 	var msgs [][]byte
 	var cur []string
 	hasBody := false
+	inAckEcho := false
 
 	flush := func() bool {
 		for len(cur) > 0 && strings.TrimSpace(cur[0]) == "" {
@@ -120,12 +121,14 @@ func splitMessages(raw []byte, maxMessages int) ([][]byte, bool) {
 			if len(msgs) >= maxMessages {
 				cur = nil
 				hasBody = false
+				inAckEcho = false
 				return false
 			}
 			msgs = append(msgs, []byte(strings.Join(cur, "\n")))
 		}
 		cur = nil
 		hasBody = false
+		inAckEcho = false
 		return true
 	}
 
@@ -175,13 +178,20 @@ func splitMessages(raw []byte, maxMessages int) ([][]byte, bool) {
 			}
 			continue
 		}
-		if hasBody && (reTypeBPrio.MatchString(ln) || isMsgStartLine(ln)) {
+		if hasBody && (reTypeBPrio.MatchString(ln) || (!inAckEcho && isMsgStartLine(ln))) {
 			if !flush() {
 				return msgs, true
 			}
 		}
-		if reMsgVersioned.MatchString(ln) || opMsgTypes[ln] {
-			hasBody = true
+		if !hasBody {
+			if m := reMsgVersioned.FindStringSubmatch(ln); len(m) == 3 {
+				hasBody = true
+				if m[1] == "FNA" || m[1] == "FMA" {
+					inAckEcho = true
+				}
+			} else if opMsgTypes[ln] {
+				hasBody = true
+			}
 		}
 		cur = append(cur, rawLine)
 	}
