@@ -13,5 +13,6 @@
   "max_line_len": 53,
   "message_type": "FHL",
   "ok": true,
-  "version": "4"
+  "version": "4",
+  "weight_reconciled": true
 }

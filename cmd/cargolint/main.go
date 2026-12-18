@@ -18,7 +18,7 @@ import (
 )
 
 var (
-	version = "0.1.4"
+	version = "0.1.9"
 	commit  = "dev"
 )
 
@@ -123,50 +123,126 @@ func cmdCheck(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("check", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	jsonOut := fs.Bool("json", false, "output JSON report")
+	batch := fs.Bool("batch", false, "split multi-message Type B spools into individual reports")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	raw, err := readInput(fs.Args(), stdin)
-	if err != nil {
-		fmt.Fprintf(stderr, "read error: %v\n", err)
-		return 2
+	files := fs.Args()
+	if len(files) == 0 {
+		files = []string{"-"}
 	}
-	rep, err := cimp.Check(raw)
-	if err != nil {
-		if *jsonOut {
-			_ = json.NewEncoder(stdout).Encode(map[string]any{"ok": false, "error": err.Error()})
-		} else {
-			fmt.Fprintf(stderr, "ERROR: %v\n", err)
+
+	type checkItem struct {
+		File   string            `json:"file,omitempty"`
+		Index  int               `json:"index,omitempty"`
+		Report *cimp.CheckReport `json:"report,omitempty"`
+		Error  string            `json:"error,omitempty"`
+	}
+	var items []checkItem
+	anyFail := false
+
+	for _, path := range files {
+		raw, err := readInput([]string{path}, stdin)
+		if err != nil {
+			fmt.Fprintf(stderr, "read error (%s): %v\n", path, err)
+			return 2
 		}
-		return 1
+		msgs, err := cimp.SplitMessagesBounded(raw, cimp.MaxBatchMessages)
+		if err != nil {
+			anyFail = true
+			items = append(items, checkItem{File: path, Error: err.Error()})
+			continue
+		}
+		if len(msgs) <= 1 && !*batch {
+			target := raw
+			if len(msgs) == 1 {
+				target = msgs[0]
+			}
+			rep, err := cimp.Check(target)
+			if err != nil {
+				anyFail = true
+				items = append(items, checkItem{File: path, Error: err.Error()})
+				continue
+			}
+			if !rep.OK {
+				anyFail = true
+			}
+			items = append(items, checkItem{File: path, Report: rep})
+			continue
+		}
+		for idx, msg := range msgs {
+			rep, err := cimp.Check(msg)
+			if err != nil {
+				anyFail = true
+				items = append(items, checkItem{File: path, Index: idx + 1, Error: err.Error()})
+				continue
+			}
+			if !rep.OK {
+				anyFail = true
+			}
+			items = append(items, checkItem{File: path, Index: idx + 1, Report: rep})
+		}
 	}
+
 	if *jsonOut {
 		enc := json.NewEncoder(stdout)
-		enc.SetIndent("", "  ")
-		_ = enc.Encode(rep)
-	} else {
-		awbStr := "-"
-		if rep.AWB != nil {
-			awbStr = rep.AWB.Formatted
-			if rep.AWB.AirlineName != "" {
-				awbStr += " (" + rep.AWB.AirlineName + ")"
-			}
-		}
-		status := "PASS"
-		if !rep.OK {
-			status = "FAIL"
-		}
-		fmt.Fprintf(stdout, "%s  type=%s/%s  awb=%s  lines=%d  max_len=%d  ics2_ready=%v\n",
-			status, rep.MessageType, rep.Version, awbStr, rep.LineCount, rep.MaxLineLen, rep.ICS2Ready)
-		for _, d := range rep.Diagnostics {
-			if d.Line > 0 {
-				fmt.Fprintf(stdout, "  [%s] line %d %s: %s\n", strings.ToUpper(d.Severity), d.Line, d.Code, d.Message)
+		if len(items) == 1 {
+			it := items[0]
+			if it.Error != "" {
+				_ = enc.Encode(map[string]any{"ok": false, "error": it.Error})
 			} else {
-				fmt.Fprintf(stdout, "  [%s] %s: %s\n", strings.ToUpper(d.Severity), d.Code, d.Message)
+				enc.SetIndent("", "  ")
+				_ = enc.Encode(it.Report)
+			}
+		} else {
+			enc.SetIndent("", "  ")
+			_ = enc.Encode(map[string]any{
+				"ok":      !anyFail,
+				"count":   len(items),
+				"results": items,
+			})
+		}
+	} else {
+		for _, it := range items {
+			if it.Error != "" {
+				if len(files) > 1 || it.Index > 0 {
+					fmt.Fprintf(stderr, "ERROR [%s#%d]: %v\n", it.File, it.Index, it.Error)
+				} else {
+					fmt.Fprintf(stderr, "ERROR: %v\n", it.Error)
+				}
+				continue
+			}
+			rep := it.Report
+			awbStr := "-"
+			if rep.AWB != nil {
+				awbStr = rep.AWB.Formatted
+				if rep.AWB.AirlineName != "" {
+					awbStr += " (" + rep.AWB.AirlineName + ")"
+				}
+			}
+			status := "PASS"
+			if !rep.OK {
+				status = "FAIL"
+			}
+			prefix := ""
+			if len(files) > 1 {
+				prefix = it.File + "  "
+			}
+			if it.Index > 0 {
+				prefix += fmt.Sprintf("#%d  ", it.Index)
+			}
+			fmt.Fprintf(stdout, "%s%s  type=%s/%s  awb=%s  lines=%d  max_len=%d  ics2_ready=%v\n",
+				prefix, status, rep.MessageType, rep.Version, awbStr, rep.LineCount, rep.MaxLineLen, rep.ICS2Ready)
+			for _, d := range rep.Diagnostics {
+				if d.Line > 0 {
+					fmt.Fprintf(stdout, "  [%s] line %d %s: %s\n", strings.ToUpper(d.Severity), d.Line, d.Code, d.Message)
+				} else {
+					fmt.Fprintf(stdout, "  [%s] %s: %s\n", strings.ToUpper(d.Severity), d.Code, d.Message)
+				}
 			}
 		}
 	}
-	if !rep.OK {
+	if anyFail {
 		return 1
 	}
 	return 0
@@ -264,6 +340,10 @@ func cmdFmt(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
+	if fs.NArg() > 1 {
+		fmt.Fprintln(stderr, "usage: cargolint fmt [--wrap69] [-o out] [file]")
+		return 2
+	}
 	raw, err := readInput(fs.Args(), stdin)
 	if err != nil {
 		fmt.Fprintf(stderr, "read error: %v\n", err)
@@ -286,6 +366,10 @@ func cmdRedact(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	outPath := fs.String("o", "", "output file path")
 	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if fs.NArg() > 1 {
+		fmt.Fprintln(stderr, "usage: cargolint redact [-o out] [file]")
 		return 2
 	}
 	raw, err := readInput(fs.Args(), stdin)

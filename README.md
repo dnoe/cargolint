@@ -108,7 +108,7 @@ CARGOHOOK_API_KEY="ch_test_..." \
 | Best for | Offline Cargo-IMP / Type B validation, AWB Mod-7 checks, PII redaction, `dnoe/cargolint@v0` CI gating & `cargolint mcp` in editors | Production JSON extraction, Cargo-XML / ONE Record JSON-LD translation, and SMTP webhooks |
 | Supported Transforms | Local linting (`check`), `explain`, `awb`, `fmt`, `redact`, offline GitHub Action | Strict Domain JSON (`/v1/parse`), bidirectional Cargo-XML <-> ONE Record (`/v1/convert`), 69-char Cargo-IMP `/v1/generate`, `@in.cargohook.dev` SMTP webhooks |
 | Data Retention | 100% local offline | Volatile-RAM zero payload retention |
-| Pricing & OEM Rights | `$0` (MIT open source) | `$0` Sandbox (250 units/mo); `$19/mo` (`$190/yr`) Starter (2,500 incl + `$0.008`); `$79/mo` Production (15,000 incl + `$0.005`); `$249/mo` Scale (75,000 incl + `$0.003`); `$0/yr` SaaS/OEM embedding |
+| Pricing & OEM Rights | `$0` (MIT open source) | `$0` Sandbox (250 units/mo); `$49/mo` (`$490/yr`) Starter (2,500 incl + `$0.008`); `$149/mo` Production (15,000 incl + `$0.005`); `$349/mo` Scale / OEM (75,000 incl + `$0.003`); `$0/yr` SaaS/OEM embedding |
 
 ## Composable Webhook Pipeline & Related Tools
 

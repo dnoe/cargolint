@@ -1,13 +1,16 @@
 package cimp
 
-import "strings"
+import (
+	"bytes"
+	"strings"
+)
 
 // Format normalizes CRLF/control characters and optionally wraps lines to the 69-char Type B ceiling.
 func Format(raw []byte, wrap69 bool) ([]byte, error) {
-	if _, err := ParseEnvelope(raw); err != nil {
+	lines := NormalizeLines(raw)
+	if _, err := parseEnvelopeLines(lines, len(bytes.TrimSpace(raw)) > 0); err != nil {
 		return nil, err
 	}
-	lines := NormalizeLines(raw)
 	out := make([]string, 0, len(lines))
 	inHeaderAddrs := false
 	seenBody := false

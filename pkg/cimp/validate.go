@@ -11,12 +11,11 @@ import (
 )
 
 var (
-	reAWBClean = regexp.MustCompile(`^([0-9]{3})([0-9]{7})([0-9])$`)
-	reULD      = regexp.MustCompile(`^[A-Z]{3}[0-9]{4,5}[A-Z0-9]{2,3}$`)
-	reHS6      = regexp.MustCompile(`^[0-9]{6,10}$`)
-	reRTDWt    = regexp.MustCompile(`^([KL])([0-9]+(?:\.[0-9]+)?)$`)
-	reRTDPcs   = regexp.MustCompile(`^P([0-9]+)$`)
-	rePCSWt    = regexp.MustCompile(`^T([0-9]+)([KL])([0-9]+(?:\.[0-9]+)?)`)
+	reULD    = regexp.MustCompile(`^[A-Z]{3}[0-9]{4,5}[A-Z0-9]{2,3}$`)
+	reHS6    = regexp.MustCompile(`^[0-9]{6,10}$`)
+	reRTDWt  = regexp.MustCompile(`^([KL])([0-9]+(?:\.[0-9]+)?)$`)
+	reRTDPcs = regexp.MustCompile(`^P([0-9]+)$`)
+	rePCSWt  = regexp.MustCompile(`^T([0-9]+)([KL])([0-9]+(?:\.[0-9]+)?)`)
 )
 
 // ComputeAWBCheckDigit returns the IATA Modulo-7 check digit ('0'..'6') for a 7-digit AWB serial.
@@ -33,12 +32,26 @@ func ComputeAWBCheckDigit(serial7 string) (byte, error) {
 
 // ValidateAWB parses an 11-digit AWB (with optional hyphen or spaces) and checks its Mod-7 digit.
 func ValidateAWB(s string) (AWB, error) {
-	cleaned := strings.NewReplacer("-", "", " ", "", "\t", "").Replace(strings.TrimSpace(s))
-	m := reAWBClean.FindStringSubmatch(cleaned)
-	if len(m) != 4 {
+	trimmed := strings.TrimSpace(s)
+	var digits [11]byte
+	n := 0
+	for i := 0; i < len(trimmed); i++ {
+		ch := trimmed[i]
+		if ch == '-' || ch == ' ' || ch == '\t' {
+			continue
+		}
+		if ch < '0' || ch > '9' || n >= 11 {
+			return AWB{}, fmt.Errorf("invalid AWB format %q: expected 3-digit prefix + 7-digit serial + 1 check digit", s)
+		}
+		digits[n] = ch
+		n++
+	}
+	if n != 11 {
 		return AWB{}, fmt.Errorf("invalid AWB format %q: expected 3-digit prefix + 7-digit serial + 1 check digit", s)
 	}
-	prefix, serial, check := m[1], m[2], m[3]
+	prefix := string(digits[0:3])
+	serial := string(digits[3:10])
+	check := string(digits[10:11])
 	expected, err := ComputeAWBCheckDigit(serial)
 	if err != nil {
 		return AWB{}, err
@@ -197,6 +210,7 @@ func ChargeableWeightHundredthsKg(actualHundredths int64, dimsCM [][3]int64, pie
 	}
 	totalVolCm3 := new(big.Int)
 	term := new(big.Int)
+	tmp := new(big.Int)
 	for i, d := range dimsCM {
 		if d[0] <= 0 || d[1] <= 0 || d[2] <= 0 {
 			continue
@@ -206,17 +220,23 @@ func ChargeableWeightHundredthsKg(actualHundredths int64, dimsCM [][3]int64, pie
 			qty = pieces[i]
 		}
 		term.SetInt64(qty)
-		term.Mul(term, big.NewInt(d[0]))
-		term.Mul(term, big.NewInt(d[1]))
-		term.Mul(term, big.NewInt(d[2]))
+		tmp.SetInt64(d[0])
+		term.Mul(term, tmp)
+		tmp.SetInt64(d[1])
+		term.Mul(term, tmp)
+		tmp.SetInt64(d[2])
+		term.Mul(term, tmp)
 		totalVolCm3.Add(totalVolCm3, term)
 	}
 	// Convert cm3 / divisor (kg) into hundredths of kg: (totalVolCm3 * 100 + divisor - 1) / divisor
 	volHundredths := int64(0)
 	if totalVolCm3.Sign() > 0 {
-		totalVolCm3.Mul(totalVolCm3, big.NewInt(100))
-		totalVolCm3.Add(totalVolCm3, big.NewInt(divisor-1))
-		totalVolCm3.Div(totalVolCm3, big.NewInt(divisor))
+		tmp.SetInt64(100)
+		totalVolCm3.Mul(totalVolCm3, tmp)
+		tmp.SetInt64(divisor - 1)
+		totalVolCm3.Add(totalVolCm3, tmp)
+		tmp.SetInt64(divisor)
+		totalVolCm3.Div(totalVolCm3, tmp)
 		if totalVolCm3.IsInt64() {
 			volHundredths = totalVolCm3.Int64()
 		} else {
@@ -458,7 +478,7 @@ func CheckEnvelope(env *Envelope) (*CheckReport, error) {
 			}
 		}
 
-		if ln.Section == "AWB" {
+		if ln.Section == "AWB" || ln.Section == "MBI" {
 			for _, f := range ln.Fields {
 				if m := rePCSWt.FindStringSubmatch(f); len(m) == 4 {
 					pcs, errPcs := strconv.ParseInt(m[1], 10, 64)
@@ -469,7 +489,7 @@ func CheckEnvelope(env *Envelope) (*CheckReport, error) {
 							Severity: "error",
 							Code:     "ERR_NUMERIC_OVERFLOW",
 							Line:     ln.Number,
-							Message:  fmt.Sprintf("AWB pieces/weight %q invalid or overflows int64", f),
+							Message:  fmt.Sprintf("%s pieces/weight %q invalid or overflows int64", ln.Section, f),
 						})
 					} else {
 						hdrPieces = pcs
@@ -526,6 +546,41 @@ func CheckEnvelope(env *Envelope) (*CheckReport, error) {
 			}
 			fhlHouses = append(fhlHouses, fhlHouseAudit{hawb: hawb})
 			curFHLHouse = &fhlHouses[len(fhlHouses)-1]
+			// Accumulate HBS house pieces & weight for MBI-vs-HBS reconciliation.
+			if env.MessageType == "FHL" && len(ln.Fields) >= 4 {
+				f3 := strings.TrimSpace(ln.Fields[3])
+				if isAllDigits(f3) {
+					if pcs, errP := strconv.ParseInt(f3, 10, 64); errP == nil {
+						rtdPieces, _ = addInt64Checked(rtdPieces, pcs)
+					}
+					if len(ln.Fields) >= 5 {
+						if mw := reRTDWt.FindStringSubmatch(strings.TrimSpace(ln.Fields[4])); len(mw) == 3 {
+							if w, errW := ParseDecimalInt64(mw[2], weightScale); errW == nil {
+								hasRTD = true
+								rtdWeightThousandths, _ = addInt64Checked(rtdWeightThousandths, w)
+								if rtdWeightUnit == "" {
+									rtdWeightUnit = mw[1]
+								} else if rtdWeightUnit != mw[1] {
+									rtdMixedUnits = true
+								}
+							}
+						}
+					}
+				} else if mp := rePCSWt.FindStringSubmatch(f3); len(mp) == 4 {
+					if pcs, errP := strconv.ParseInt(mp[1], 10, 64); errP == nil {
+						rtdPieces, _ = addInt64Checked(rtdPieces, pcs)
+					}
+					if w, errW := ParseDecimalInt64(mp[3], weightScale); errW == nil {
+						hasRTD = true
+						rtdWeightThousandths, _ = addInt64Checked(rtdWeightThousandths, w)
+						if rtdWeightUnit == "" {
+							rtdWeightUnit = mp[2]
+						} else if rtdWeightUnit != mp[2] {
+							rtdMixedUnits = true
+						}
+					}
+				}
+			}
 		}
 		if ln.Section == "HBS" && len(ln.Fields) >= 6 {
 			// Capture the HBS manifest goods summary per house (preferring full TXT continuations if present).
@@ -702,29 +757,40 @@ func CheckEnvelope(env *Envelope) (*CheckReport, error) {
 		}
 	}
 
-	if env.MessageType == "FWB" && hasHdrWt && hasRTD {
+	if (env.MessageType == "FWB" || env.MessageType == "FHL") && hasHdrWt && hasRTD {
 		unitMismatch := rtdMixedUnits || (hdrWeightUnit != "" && rtdWeightUnit != "" && hdrWeightUnit != rtdWeightUnit)
 		wtOK := !unitMismatch && hdrWeightThousandths == rtdWeightThousandths && (hdrPieces == 0 || rtdPieces == 0 || hdrPieces == rtdPieces)
 		rep.WeightReconciled = &wtOK
 		if unitMismatch {
+			hint := "Use consistent weight units (K for kilograms or L for pounds) across AWB header and RTD rate lines."
+			msg := fmt.Sprintf("header weight unit (%s) does not match RTD rate-line weight unit (%s)", hdrWeightUnit, rtdWeightUnit)
+			if env.MessageType == "FHL" {
+				hint = "Use consistent weight units (K for kilograms or L for pounds) across MBI header and HBS house lines."
+				msg = fmt.Sprintf("MBI header weight unit (%s) does not match HBS house weight unit (%s)", hdrWeightUnit, rtdWeightUnit)
+			}
 			rep.OK = false
 			rep.Diagnostics = append(rep.Diagnostics, Diagnostic{
 				Severity: "error",
 				Code:     "ERR_WEIGHT_UNIT_MISMATCH",
-				Message:  fmt.Sprintf("header weight unit (%s) does not match RTD rate-line weight unit (%s)", hdrWeightUnit, rtdWeightUnit),
-				Hint:     "Use consistent weight units (K for kilograms or L for pounds) across AWB header and RTD rate lines.",
+				Message:  msg,
+				Hint:     hint,
 			})
 		} else if !wtOK {
 			u := hdrWeightUnit
 			if u == "" {
 				u = "K"
 			}
+			sumLabel := "RTD sum"
+			if env.MessageType == "FHL" {
+				sumLabel = "HBS sum"
+			}
 			rep.OK = false
 			rep.Diagnostics = append(rep.Diagnostics, Diagnostic{
 				Severity: "error",
 				Code:     "ERR_WEIGHT_MISMATCH",
-				Message: fmt.Sprintf("header pieces/weight (T%d %s%s) does not match RTD sum (P%d %s%s)",
+				Message: fmt.Sprintf("header pieces/weight (T%d %s%s) does not match %s (P%d %s%s)",
 					hdrPieces, u, formatWeightThousandths(hdrWeightThousandths),
+					sumLabel,
 					rtdPieces, u, formatWeightThousandths(rtdWeightThousandths)),
 			})
 		}

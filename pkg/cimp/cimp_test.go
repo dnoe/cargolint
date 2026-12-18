@@ -1035,7 +1035,7 @@ func TestNIT636AndNIT637CimpChecksWrapAndRedact(t *testing.T) {
 	if !strings.Contains(rs, "SKU12345678901") || !strings.Contains(rs, "01234567890") {
 		t.Fatalf("Redact corrupted 11-digit SKU in RTD /NG/:\n%s", rs)
 	}
-	for _, want := range []string{"VC0.00", "AWC0.00", "MYC0.00", "ACC/REDACTED ACC INFO", "CER/REDACTED CER INFO", "ISU/REDACTED ISU INFO"} {
+	for _, want := range []string{"VC0.00", "AWC0.00", "MYC0.00", "ACC/REDACTED ACC INFO", "CER/REDACTED CER INFO", "ISU/09DEC26/FRANKFURT/REDACTED SIGNATORY"} {
 		if !strings.Contains(rs, want) {
 			t.Fatalf("expected %q in redacted output:\n%s", want, rs)
 		}

@@ -20,7 +20,7 @@ jobs:
           files: |
             pkg/conformance/testdata/cases/01_fwb16_standard/input.imp
             pkg/conformance/testdata/cases/09_fsu15_milestones_pairs_and_tfd/input.imp
-          version: latest
+          version: source
 
       - name: Verify action outputs
         shell: bash

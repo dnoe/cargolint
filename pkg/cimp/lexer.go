@@ -79,7 +79,8 @@ func splitMessages(raw []byte, maxMessages int) ([][]byte, bool) {
 		maxMessages = MaxBatchMessages
 	}
 	b := bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF})
-	// First split on ASCII ETX (0x03) if present without allocating a slice for all delimiters.
+	// First split on ASCII ETX (0x03) if present, then feed each frame through the line-based
+	// Type B splitter so NNNN/ZCZC/QK spools containing ETX cannot merge messages or bypass maxMessages.
 	if bytes.IndexByte(b, 0x03) >= 0 {
 		var msgs [][]byte
 		rem := b
@@ -92,18 +93,28 @@ func splitMessages(raw []byte, maxMessages int) ([][]byte, bool) {
 				part = rem
 				rem = nil
 			}
-			trimmed := bytes.TrimSpace(part)
-			if len(trimmed) > 0 {
-				if len(msgs) >= maxMessages {
-					return msgs, true
-				}
-				msgs = append(msgs, trimmed)
+			if len(bytes.TrimSpace(part)) == 0 {
+				continue
+			}
+			budget := maxMessages - len(msgs)
+			if budget <= 0 {
+				return msgs, true
+			}
+			subMsgs, exceeded := splitMessagesLineFramed(part, budget)
+			msgs = append(msgs, subMsgs...)
+			if exceeded {
+				return msgs, true
 			}
 		}
 		if len(msgs) > 0 {
 			return msgs, false
 		}
 	}
+
+	return splitMessagesLineFramed(b, maxMessages)
+}
+
+func splitMessagesLineFramed(b []byte, maxMessages int) ([][]byte, bool) {
 
 	var msgs [][]byte
 	var cur []string
@@ -227,6 +238,10 @@ func isMsgStartLine(ln string) bool {
 // ParseEnvelope parses a single Cargo-IMP or operational Type B message into an Envelope.
 func ParseEnvelope(raw []byte) (*Envelope, error) {
 	lines := NormalizeLines(raw)
+	return parseEnvelopeLines(lines, len(bytes.TrimSpace(raw)) > 0)
+}
+
+func parseEnvelopeLines(lines []string, hadNonSpace bool) (*Envelope, error) {
 	// Trim leading/trailing blank lines and SITA/ARINC ZCZC / NNNN framing while preserving 1-based line numbers.
 	start := 0
 	for start < len(lines) {
@@ -247,7 +262,7 @@ func ParseEnvelope(raw []byte) (*Envelope, error) {
 		break
 	}
 	if start >= end {
-		if len(bytes.TrimSpace(raw)) > 0 {
+		if hadNonSpace {
 			// Input contained only Type B framing tokens (e.g. ZCZC / NNNN) without a message header.
 			for _, ln := range lines {
 				t := strings.TrimSpace(ln)

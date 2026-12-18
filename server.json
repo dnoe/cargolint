@@ -3,7 +3,7 @@
   "name": "io.github.dnoe/cargolint",
   "title": "CargoLint (IATA Cargo-IMP)",
   "description": "IATA Cargo-IMP air freight EDI linter, AWB Mod-7 checker & PII redactor MCP server.",
-  "version": "0.1.6",
+  "version": "0.1.9",
   "websiteUrl": "https://cargohook.dev",
   "repository": {
     "url": "https://github.com/dnoe/cargolint",
@@ -12,7 +12,7 @@
   "packages": [
     {
       "registryType": "oci",
-      "identifier": "ghcr.io/dnoe/cargolint:0.1.6",
+      "identifier": "ghcr.io/dnoe/cargolint:0.1.9",
       "runtimeHint": "docker",
       "transport": {
         "type": "stdio"

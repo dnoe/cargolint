@@ -1,6 +1,7 @@
 package cimp
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
 	"fmt"
@@ -11,20 +12,21 @@ import (
 var (
 	reRedactedAWBSep  = regexp.MustCompile(`([0-9]{3})([- ])([0-9]{7})([0-9])`)
 	reRedactedAWBBare = regexp.MustCompile(`(^|[/\s])([0-9]{3})([0-9]{7})([0-9])($|[A-Z/\s])`)
-	reMonetaryPref    = regexp.MustCompile(`\b(WT|VC|TX|OC|OA|CT|R|T)([0-9]+\.[0-9]{2}|[0-9]{3,})\b`)
-	reOTHChargePref   = regexp.MustCompile(`([A-Z]{2,3})([0-9]+\.[0-9]{2})`)
+	reMonetaryPref    = regexp.MustCompile(`\b(WT|VC|TX|OC|OA|CT|R|T)([0-9]+(?:\.[0-9]+)?)\b`)
+	reOTHChargePref   = regexp.MustCompile(`([A-Z]{2,3})([0-9]+(?:\.[0-9]+)?)`)
 	reAccountSegment  = regexp.MustCompile(`^/(?:[A-Z0-9]{6,20})$`)
+	reFSUPiecesWtTok  = regexp.MustCompile(`^[TPS][0-9]+(?:[KL][0-9]+(?:\.[0-9]+)?)?`)
 )
 
 // Redact deterministically masks shipper/consignee/agent names, addresses, account numbers,
-// AWB/HAWB identifiers, declared values, OCI IDs, free-text OSI/SSR contacts, and monetary totals
-// while preserving valid IATA Modulo-7 AWB check digits.
+// AWB/HAWB identifiers, declared values, OCI IDs, free-text OSI/SSR/FSU party contacts, and
+// monetary totals while preserving valid IATA Modulo-7 AWB check digits and ISU dates/places.
 func Redact(raw []byte) ([]byte, error) {
-	if _, err := ParseEnvelope(raw); err != nil {
+	lines := NormalizeLines(raw)
+	if _, err := parseEnvelopeLines(lines, len(bytes.TrimSpace(raw)) > 0); err != nil {
 		return nil, err
 	}
 
-	lines := NormalizeLines(raw)
 	curSection := ""
 	partyLineIdx := 0
 	inHeaderAddrs := false
@@ -94,7 +96,9 @@ func Redact(raw []byte) ([]byte, error) {
 			line = redactCVDLine(line)
 		case "HBS":
 			line = redactHBSLine(line)
-		case "OSI", "SSR", "ACC", "CER", "ISU":
+		case "ISU":
+			line = redactISULine(line)
+		case "OSI", "SSR", "ACC", "CER":
 			line = redactFreeTextControlLine(line, curSection)
 		case "OCI":
 			parts := strings.Split(line, "/")
@@ -103,6 +107,12 @@ func Redact(raw []byte) ([]byte, error) {
 				parts[4] = "REDACTED" + deterministicDigits(parts[4], 6)
 				line = strings.Join(parts, "/")
 			}
+		default:
+			if !isCont {
+				if _, isFSU := FSUStatuses[curSection]; isFSU {
+					line = redactFSULine(line)
+				}
+			}
 		}
 
 		lines[i] = line
@@ -110,6 +120,50 @@ func Redact(raw []byte) ([]byte, error) {
 
 	out := strings.TrimRight(strings.Join(lines, "\n"), "\n") + "\n"
 	return []byte(out), nil
+}
+
+func redactFSULine(line string) string {
+	parts := strings.Split(line, "/")
+	seenWt := false
+	for i := 1; i < len(parts); i++ {
+		f := strings.TrimSpace(parts[i])
+		if f == "" {
+			continue
+		}
+		if !seenWt {
+			if reFSUPiecesWtTok.MatchString(f) {
+				seenWt = true
+			}
+			continue
+		}
+		// Preserve valid ULD IDs and 3-letter discrepancy codes after weight; mask party/signatory text.
+		if ValidateULD(f) {
+			continue
+		}
+		if _, isDisc := FSUDiscrepancies[f]; isDisc {
+			continue
+		}
+		parts[i] = "REDACTED"
+	}
+	return strings.Join(parts, "/")
+}
+
+func redactISULine(line string) string {
+	t := strings.TrimSpace(line)
+	if strings.HasPrefix(t, "/") {
+		return "/REDACTED SIGNATORY"
+	}
+	// Preserve ISU/<date>/<place> and mask only optional signatory field(s).
+	parts := strings.Split(t, "/")
+	if len(parts) >= 4 {
+		for i := 3; i < len(parts); i++ {
+			if strings.TrimSpace(parts[i]) != "" {
+				parts[i] = "REDACTED SIGNATORY"
+			}
+		}
+		return strings.Join(parts, "/")
+	}
+	return line
 }
 
 func redactAWBTokens(line string) string {
@@ -220,6 +274,10 @@ func redactPartyLine(line, section string, contIdx int) string {
 func redactRTDLine(line string) string {
 	parts := strings.Split(line, "/")
 	for i, p := range parts {
+		if isRTDDescriptorTag(strings.TrimSpace(p)) {
+			// Stop before /NG/, /NC/, /ND/, /NH/, etc. so goods tokens like /NG/MODEL/R200 stay intact.
+			break
+		}
 		if strings.HasPrefix(p, "R") && len(p) > 1 && isDecimalString(p[1:]) {
 			parts[i] = "R0.00"
 		} else if strings.HasPrefix(p, "T") && len(p) > 1 && isDecimalString(p[1:]) && !strings.Contains(p, "K") && !strings.Contains(p, "L") {
