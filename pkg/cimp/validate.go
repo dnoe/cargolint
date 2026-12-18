@@ -59,7 +59,20 @@ func ValidateULD(code string) bool {
 	return reULD.MatchString(u)
 }
 
+// CurrencyMinorUnits returns the ISO 4217 decimal minor-unit scale (0, 2, or 3) for currency.
+func CurrencyMinorUnits(currency string) int {
+	switch strings.ToUpper(strings.TrimSpace(currency)) {
+	case "BIF", "CLP", "DJF", "GNF", "ISK", "JPY", "KMF", "KRW", "PYG", "RWF", "UGX", "VND", "VUV", "XAF", "XOF", "XPF":
+		return 0
+	case "BHD", "IQD", "JOD", "KWD", "LYD", "OMR", "TND":
+		return 3
+	default:
+		return 2
+	}
+}
+
 // ParseDecimalInt64 parses a non-negative or signed decimal string into exact int64 scaled by 10^scale.
+// Non-zero fractional digits beyond scale return an error instead of silently truncating.
 func ParseDecimalInt64(s string, scale int) (int64, error) {
 	if scale < 0 || scale > 18 {
 		return 0, fmt.Errorf("invalid decimal scale %d", scale)
@@ -96,6 +109,11 @@ func ParseDecimalInt64(s string, scale int) (int64, error) {
 		return 0, fmt.Errorf("invalid decimal %q", orig)
 	}
 	if len(fracPart) > scale {
+		for _, ch := range fracPart[scale:] {
+			if ch != '0' {
+				return 0, fmt.Errorf("decimal %q has more than %d fractional digits", orig, scale)
+			}
+		}
 		fracPart = fracPart[:scale]
 	}
 	for len(fracPart) < scale {
@@ -287,17 +305,66 @@ func CheckEnvelope(env *Envelope) (*CheckReport, error) {
 
 	// Check ULD identifiers and FWB/FHL specifics.
 	var hdrPieces int64
-	var hdrWeightHundredths int64
+	var hdrWeightThousandths int64
 	var hdrWeightUnit string
 	hasHdrWt := false
 	var rtdPieces int64
-	var rtdWeightHundredths int64
+	var rtdWeightThousandths int64
 	var rtdWeightUnit string
 	rtdMixedUnits := false
 	var rtdChargeMinor int64
 	hasRTD := false
 	var summaryWeightChargeMinor int64
 	hasSummaryCharge := false
+
+	// Determine charge scale from CVD ISO currency code (0/2/3 decimals) or max non-zero
+	// charge precision (up to 4 decimals) when CVD is absent.
+	var cvdCurrency string
+	inferredChargeScale := 2
+	for _, ln := range env.Lines {
+		if ln.Section == "CVD" && len(ln.Fields) >= 2 && cvdCurrency == "" {
+			c := strings.ToUpper(strings.TrimSpace(ln.Fields[1]))
+			if len(c) == 3 && isAlphaPrefix3(c) {
+				cvdCurrency = c
+			}
+		}
+		if ln.Section == "RTD" {
+			allow := !(ln.IsContinuation && len(ln.Fields) > 0 && isRTDDescriptorTag(strings.TrimSpace(ln.Fields[0])))
+			for _, rf := range ln.Fields {
+				f := strings.TrimSpace(rf)
+				if isRTDDescriptorTag(f) {
+					allow = false
+					continue
+				}
+				if !allow {
+					continue
+				}
+				if strings.HasPrefix(f, "T") && len(f) > 1 && isDecimalString(f[1:]) && !strings.Contains(f, "K") && !strings.Contains(f, "L") {
+					if d := fractionalDigitsUsed(f[1:]); d > inferredChargeScale && d <= 4 {
+						inferredChargeScale = d
+					}
+				}
+			}
+		}
+		if ln.Section == "PPD" || ln.Section == "COL" {
+			for _, rf := range ln.Fields {
+				f := strings.TrimSpace(rf)
+				if len(f) > 2 && isDecimalString(f[2:]) {
+					switch f[:2] {
+					case "WT", "VC", "TX", "OA", "OC", "CT":
+						if d := fractionalDigitsUsed(f[2:]); d > inferredChargeScale && d <= 4 {
+							inferredChargeScale = d
+						}
+					}
+				}
+			}
+		}
+	}
+	chargeScale := inferredChargeScale
+	if cvdCurrency != "" {
+		chargeScale = CurrencyMinorUnits(cvdCurrency)
+	}
+	const weightScale = 3
 
 	hasOCI := false
 	hasHS6 := false
@@ -308,6 +375,13 @@ func CheckEnvelope(env *Envelope) (*CheckReport, error) {
 	var goodsDescs []goodsEntry
 	var curNG []string
 	var curNC []string
+	var standaloneTXT []string
+	flushStandaloneTXT := func() {
+		if len(standaloneTXT) > 0 {
+			goodsDescs = append(goodsDescs, goodsEntry{text: strings.Join(standaloneTXT, " ")})
+			standaloneTXT = nil
+		}
+	}
 	flushRTDGoods := func() {
 		if len(curNG) > 0 {
 			goodsDescs = append(goodsDescs, goodsEntry{text: strings.Join(curNG, " ")})
@@ -320,9 +394,11 @@ func CheckEnvelope(env *Envelope) (*CheckReport, error) {
 	}
 
 	type fhlHouseAudit struct {
-		hawb   string
-		hasHS6 bool
-		hasOCI bool
+		hawb       string
+		hasHS6     bool
+		hasOCI     bool
+		hbsSummary string
+		txtParts   []string
 	}
 	var fhlHouses []fhlHouseAudit
 	var curFHLHouse *fhlHouseAudit
@@ -341,6 +417,9 @@ func CheckEnvelope(env *Envelope) (*CheckReport, error) {
 	for idx, ln := range env.Lines {
 		if ln.Section != "RTD" || !ln.IsContinuation {
 			flushRTDGoods()
+		}
+		if ln.Section != "TXT" {
+			flushStandaloneTXT()
 		}
 
 		if env.MessageType == "FFM" && idx > 0 && ln.Section != "AGT" && ln.Section != "OCI" && ln.Section != "SHP" && ln.Section != "CNE" {
@@ -383,18 +462,18 @@ func CheckEnvelope(env *Envelope) (*CheckReport, error) {
 			for _, f := range ln.Fields {
 				if m := rePCSWt.FindStringSubmatch(f); len(m) == 4 {
 					pcs, errPcs := strconv.ParseInt(m[1], 10, 64)
-					wt, errWt := ParseDecimalInt64(m[3], 2)
+					wt, errWt := ParseDecimalInt64(m[3], weightScale)
 					if errPcs != nil || errWt != nil {
 						rep.OK = false
 						rep.Diagnostics = append(rep.Diagnostics, Diagnostic{
 							Severity: "error",
 							Code:     "ERR_NUMERIC_OVERFLOW",
 							Line:     ln.Number,
-							Message:  fmt.Sprintf("AWB pieces/weight %q exceeds int64 range", f),
+							Message:  fmt.Sprintf("AWB pieces/weight %q invalid or overflows int64", f),
 						})
 					} else {
 						hdrPieces = pcs
-						hdrWeightHundredths = wt
+						hdrWeightThousandths = wt
 						hdrWeightUnit = m[2]
 						hasHdrWt = true
 					}
@@ -423,9 +502,19 @@ func CheckEnvelope(env *Envelope) (*CheckReport, error) {
 		}
 
 		if ln.Section == "TXT" {
+			var parts []string
 			for _, f := range ln.Fields {
-				if f != "TXT" && strings.TrimSpace(f) != "" {
-					goodsDescs = append(goodsDescs, goodsEntry{text: strings.TrimSpace(f)})
+				t := strings.TrimSpace(f)
+				if f != "TXT" && t != "" {
+					parts = append(parts, t)
+				}
+			}
+			if len(parts) > 0 {
+				joined := strings.Join(parts, " ")
+				if curFHLHouse != nil {
+					curFHLHouse.txtParts = append(curFHLHouse.txtParts, joined)
+				} else {
+					standaloneTXT = append(standaloneTXT, joined)
 				}
 			}
 		}
@@ -439,10 +528,14 @@ func CheckEnvelope(env *Envelope) (*CheckReport, error) {
 			curFHLHouse = &fhlHouses[len(fhlHouses)-1]
 		}
 		if ln.Section == "HBS" && len(ln.Fields) >= 6 {
-			// Check final field of HBS line if descriptive text is present (skip numeric SLAC / weight tokens).
+			// Capture the HBS manifest goods summary per house (preferring full TXT continuations if present).
 			last := strings.TrimSpace(ln.Fields[len(ln.Fields)-1])
 			if last != "" && !isAllDigits(last) && !strings.HasPrefix(last, "SLAC") && !reRTDWt.MatchString(last) && !rePCSWt.MatchString(last) {
-				goodsDescs = append(goodsDescs, goodsEntry{text: last})
+				if curFHLHouse != nil && curFHLHouse.hbsSummary == "" {
+					curFHLHouse.hbsSummary = last
+				} else if curFHLHouse == nil {
+					goodsDescs = append(goodsDescs, goodsEntry{text: last})
+				}
 			}
 		}
 
@@ -495,10 +588,10 @@ func CheckEnvelope(env *Envelope) (*CheckReport, error) {
 						})
 					}
 				} else if m := reRTDWt.FindStringSubmatch(f); len(m) == 3 {
-					w, err := ParseDecimalInt64(m[2], 2)
+					w, err := ParseDecimalInt64(m[2], weightScale)
 					var ok bool
 					if err == nil {
-						rtdWeightHundredths, ok = addInt64Checked(rtdWeightHundredths, w)
+						rtdWeightThousandths, ok = addInt64Checked(rtdWeightThousandths, w)
 					}
 					if err != nil || !ok {
 						rep.OK = false
@@ -506,7 +599,7 @@ func CheckEnvelope(env *Envelope) (*CheckReport, error) {
 							Severity: "error",
 							Code:     "ERR_NUMERIC_OVERFLOW",
 							Line:     ln.Number,
-							Message:  fmt.Sprintf("RTD weight %q overflows int64", f),
+							Message:  fmt.Sprintf("RTD weight %q invalid or overflows int64", f),
 						})
 					} else {
 						if rtdWeightUnit == "" {
@@ -516,7 +609,7 @@ func CheckEnvelope(env *Envelope) (*CheckReport, error) {
 						}
 					}
 				} else if strings.HasPrefix(f, "T") && len(f) > 1 && isDecimalString(f[1:]) && !strings.Contains(f, "K") && !strings.Contains(f, "L") {
-					c, err := ParseDecimalInt64(f[1:], 2)
+					c, err := ParseDecimalInt64(f[1:], chargeScale)
 					var ok bool
 					if err == nil {
 						rtdChargeMinor, ok = addInt64Checked(rtdChargeMinor, c)
@@ -527,7 +620,7 @@ func CheckEnvelope(env *Envelope) (*CheckReport, error) {
 							Severity: "error",
 							Code:     "ERR_NUMERIC_OVERFLOW",
 							Line:     ln.Number,
-							Message:  fmt.Sprintf("RTD charge %q overflows int64", f),
+							Message:  fmt.Sprintf("RTD charge %q invalid or overflows int64", f),
 						})
 					}
 				}
@@ -548,7 +641,7 @@ func CheckEnvelope(env *Envelope) (*CheckReport, error) {
 				tag := f[:2]
 				switch tag {
 				case "WT", "VC", "TX", "OA", "OC":
-					v, err := ParseDecimalInt64(f[2:], 2)
+					v, err := ParseDecimalInt64(f[2:], chargeScale)
 					var okSum bool
 					if err == nil {
 						cb.compSum, okSum = addInt64Checked(cb.compSum, v)
@@ -561,7 +654,7 @@ func CheckEnvelope(env *Envelope) (*CheckReport, error) {
 							Severity: "error",
 							Code:     "ERR_NUMERIC_OVERFLOW",
 							Line:     ln.Number,
-							Message:  fmt.Sprintf("summary charge %q overflows int64", f),
+							Message:  fmt.Sprintf("summary charge %q invalid or overflows int64", f),
 						})
 						continue
 					}
@@ -581,7 +674,7 @@ func CheckEnvelope(env *Envelope) (*CheckReport, error) {
 						}
 					}
 				case "CT":
-					v, err := ParseDecimalInt64(f[2:], 2)
+					v, err := ParseDecimalInt64(f[2:], chargeScale)
 					if err != nil {
 						cb.overflow = true
 						rep.OK = false
@@ -589,7 +682,7 @@ func CheckEnvelope(env *Envelope) (*CheckReport, error) {
 							Severity: "error",
 							Code:     "ERR_NUMERIC_OVERFLOW",
 							Line:     ln.Number,
-							Message:  fmt.Sprintf("summary grand total %q overflows int64", f),
+							Message:  fmt.Sprintf("summary grand total %q invalid or overflows int64", f),
 						})
 					} else {
 						cb.ct = v
@@ -600,10 +693,18 @@ func CheckEnvelope(env *Envelope) (*CheckReport, error) {
 		}
 	}
 	flushRTDGoods()
+	flushStandaloneTXT()
+	for _, h := range fhlHouses {
+		if len(h.txtParts) > 0 {
+			goodsDescs = append(goodsDescs, goodsEntry{text: strings.Join(h.txtParts, " ")})
+		} else if h.hbsSummary != "" {
+			goodsDescs = append(goodsDescs, goodsEntry{text: h.hbsSummary})
+		}
+	}
 
 	if env.MessageType == "FWB" && hasHdrWt && hasRTD {
 		unitMismatch := rtdMixedUnits || (hdrWeightUnit != "" && rtdWeightUnit != "" && hdrWeightUnit != rtdWeightUnit)
-		wtOK := !unitMismatch && hdrWeightHundredths == rtdWeightHundredths && (hdrPieces == 0 || rtdPieces == 0 || hdrPieces == rtdPieces)
+		wtOK := !unitMismatch && hdrWeightThousandths == rtdWeightThousandths && (hdrPieces == 0 || rtdPieces == 0 || hdrPieces == rtdPieces)
 		rep.WeightReconciled = &wtOK
 		if unitMismatch {
 			rep.OK = false
@@ -623,8 +724,8 @@ func CheckEnvelope(env *Envelope) (*CheckReport, error) {
 				Severity: "error",
 				Code:     "ERR_WEIGHT_MISMATCH",
 				Message: fmt.Sprintf("header pieces/weight (T%d %s%s) does not match RTD sum (P%d %s%s)",
-					hdrPieces, u, FormatDecimalInt64(hdrWeightHundredths, 2),
-					rtdPieces, u, FormatDecimalInt64(rtdWeightHundredths, 2)),
+					hdrPieces, u, formatWeightThousandths(hdrWeightThousandths),
+					rtdPieces, u, formatWeightThousandths(rtdWeightThousandths)),
 			})
 		}
 	}
@@ -638,8 +739,8 @@ func CheckEnvelope(env *Envelope) (*CheckReport, error) {
 				Severity: "error",
 				Code:     "ERR_CHARGE_MISMATCH",
 				Message: fmt.Sprintf("PPD/COL weight charge (%s) does not match RTD line total (%s)",
-					FormatDecimalInt64(summaryWeightChargeMinor, 2),
-					FormatDecimalInt64(rtdChargeMinor, 2)),
+					FormatDecimalInt64(summaryWeightChargeMinor, chargeScale),
+					FormatDecimalInt64(rtdChargeMinor, chargeScale)),
 			})
 		}
 	}
@@ -652,7 +753,7 @@ func CheckEnvelope(env *Envelope) (*CheckReport, error) {
 					Severity: "error",
 					Code:     "ERR_CHARGE_TOTAL_MISMATCH",
 					Message: fmt.Sprintf("%s component charges (%s) do not equal CT grand total (%s)",
-						mode, FormatDecimalInt64(cb.compSum, 2), FormatDecimalInt64(cb.ct, 2)),
+						mode, FormatDecimalInt64(cb.compSum, chargeScale), FormatDecimalInt64(cb.ct, chargeScale)),
 				})
 			}
 		}
@@ -760,6 +861,11 @@ func normalizeGoodsDesc(desc string) string {
 }
 
 func isConsolidationMarker(desc string) bool {
+	return IsConsolidationMarker(desc)
+}
+
+// IsConsolidationMarker reports whether a goods description indicates a Master FWB consolidation.
+func IsConsolidationMarker(desc string) bool {
 	norm := normalizeGoodsDesc(desc)
 	switch norm {
 	case "consol", "consolidated", "consolidation", "consolidated cargo", "consolidated as per manifest", "consol cargo":
@@ -769,6 +875,11 @@ func isConsolidationMarker(desc string) bool {
 }
 
 func isVagueGoodsDescription(desc string) bool {
+	return IsVagueGoodsDescription(desc)
+}
+
+// IsVagueGoodsDescription reports whether a goods description violates EU ICS2 stop-word rules.
+func IsVagueGoodsDescription(desc string) bool {
 	norm := normalizeGoodsDesc(desc)
 	if norm == "" {
 		return false
@@ -845,4 +956,20 @@ func isDecimalString(s string) bool {
 		}
 	}
 	return digits > 0
+}
+
+func fractionalDigitsUsed(s string) int {
+	dot := strings.IndexByte(s, '.')
+	if dot < 0 {
+		return 0
+	}
+	frac := strings.TrimRight(s[dot+1:], "0")
+	return len(frac)
+}
+
+func formatWeightThousandths(v int64) string {
+	if v%10 == 0 {
+		return FormatDecimalInt64(v/10, 2)
+	}
+	return FormatDecimalInt64(v, 3)
 }

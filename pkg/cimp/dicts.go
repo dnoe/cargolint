@@ -396,6 +396,7 @@ var ICS2VagueDescriptions = []string{
 	"accessories",
 	"apparel",
 	"clothing",
+	"consol",
 	"consolidated",
 	"consolidated cargo",
 	"consolidation",
@@ -412,6 +413,7 @@ var ICS2VagueDescriptions = []string{
 	"samples",
 	"spare parts",
 	"various",
+	"various goods",
 }
 
 // Explain searches all offline dictionaries for a code (or AWB string) and returns matching entries.

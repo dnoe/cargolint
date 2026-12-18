@@ -89,7 +89,34 @@ func wrapLine69(ln string) []string {
 			}
 		}
 
-		// 2. Prefer splitting at a '/' subfield boundary at or before column 69.
+		// 2. Wrap tagged free-text lines (OSI/, SSR/, TXT/) on whitespace using standard '/'
+		//    continuation lines so internal '/' tokens don't produce bare tag lines like "OSI" or "TXT".
+		if isFreeTextTaggedLine(rem) {
+			windowEnd := 70
+			if windowEnd > len(rem) {
+				windowEnd = len(rem)
+			}
+			spaceCut := strings.LastIndexByte(rem[:windowEnd], ' ')
+			if spaceCut > 4 {
+				res = append(res, strings.TrimRight(rem[:spaceCut], " "))
+				rest := strings.TrimLeft(rem[spaceCut:], " ")
+				if rest == "" {
+					rem = ""
+					break
+				}
+				rem = "/" + rest
+				continue
+			}
+			res = append(res, rem[:69])
+			rest := rem[69:]
+			if !strings.HasPrefix(rest, "/") {
+				rest = "/" + rest
+			}
+			rem = rest
+			continue
+		}
+
+		// 3. Prefer splitting at a '/' subfield boundary at or before column 69.
 		//    Special case: if cutting immediately after '/NG' or '/NC' would orphan the tag from its value,
 		//    cut before '/NG/' or '/NC/' instead so the tag stays attached to its text on the next line.
 		windowEnd := 70
@@ -100,8 +127,12 @@ func wrapLine69(ln string) []string {
 		if cut >= 3 && (rem[cut-3:cut] == "/NG" || rem[cut-3:cut] == "/NC") {
 			cut = cut - 3
 		}
+		minCut := 1
+		if len(rem) >= 4 && isAlphaPrefix3(rem) && rem[3] == '/' {
+			minCut = 4
+		}
 
-		if cut > 1 {
+		if cut > minCut {
 			res = append(res, rem[:cut])
 			rest := rem[cut:]
 			if !strings.HasPrefix(rest, "/") {
@@ -111,27 +142,21 @@ func wrapLine69(ln string) []string {
 			continue
 		}
 
-		// 3. Free-text line without '/' boundaries (e.g. OSI/..., SSR/..., TXT/..., or /<party/free text>):
+		// 4. Leading-slash free-text continuation lines without '/' boundaries:
 		//    prefer breaking on a word boundary (space) before falling back to hard column-69 cut.
-		contPrefix := "/"
-		startIdx := 0
-		if strings.HasPrefix(rem, "TXT/") {
-			contPrefix = "TXT/"
-			startIdx = 4
-		}
 		spaceCut := strings.LastIndexByte(rem[:windowEnd], ' ')
-		if spaceCut > startIdx+1 {
+		if spaceCut > minCut {
 			res = append(res, strings.TrimRight(rem[:spaceCut], " "))
 			rest := strings.TrimLeft(rem[spaceCut:], " ")
 			if rest == "" {
 				rem = ""
 				break
 			}
-			rem = contPrefix + rest
+			rem = "/" + rest
 			continue
 		}
 
-		// 4. Unbroken single token >69 chars: hard-wrap at 69 chars to guarantee Type B column limit.
+		// 5. Unbroken single token >69 chars: hard-wrap at 69 chars to guarantee Type B column limit.
 		res = append(res, rem[:69])
 		rest := rem[69:]
 		if !strings.HasPrefix(rest, "/") {
@@ -143,6 +168,10 @@ func wrapLine69(ln string) []string {
 		res = append(res, rem)
 	}
 	return res
+}
+
+func isFreeTextTaggedLine(s string) bool {
+	return strings.HasPrefix(s, "OSI/") || strings.HasPrefix(s, "SSR/") || strings.HasPrefix(s, "TXT/")
 }
 
 func freeTextSubfieldPrefix(s string) (string, bool) {

@@ -13,8 +13,18 @@ import (
 )
 
 func TestCargoConformCLIModes(t *testing.T) {
-	// 1. Offline mode (text & JSON output)
+	// 0. --version
 	var out, errBuf bytes.Buffer
+	if code := run([]string{"-version"}, &out, &errBuf, nil); code != 0 {
+		t.Fatalf("version run failed code=%d err=%s", code, errBuf.String())
+	}
+	if !strings.HasPrefix(out.String(), "cargoconform ") {
+		t.Fatalf("unexpected version output: %q", out.String())
+	}
+
+	// 1. Offline mode (text & JSON output)
+	out.Reset()
+	errBuf.Reset()
 	if code := run([]string{"-offline", "-case", "01_fwb16"}, &out, &errBuf, nil); code != 0 {
 		t.Fatalf("offline run failed code=%d out=%s err=%s", code, out.String(), errBuf.String())
 	}

@@ -14,6 +14,11 @@ import (
 	"github.com/dnoe/cargolint/pkg/conformance"
 )
 
+var (
+	version = "dev"
+	commit  = "none"
+)
+
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, nil))
 }
@@ -27,9 +32,14 @@ func run(args []string, stdout, stderr io.Writer, client *http.Client) int {
 	jsonOut := fs.Bool("json", false, "Emit full JSON conformance report")
 	offline := fs.Bool("offline", false, "Force offline corpus checks only")
 	updateGolden := fs.String("update-golden", "", "Optional directory path to regenerate golden outputs")
+	showVersion := fs.Bool("version", false, "Print version and exit")
 
 	if err := fs.Parse(args); err != nil {
 		return 2
+	}
+	if *showVersion {
+		fmt.Fprintf(stdout, "cargoconform %s (%s)\n", version, commit)
+		return 0
 	}
 
 	resolvedURL := strings.TrimSpace(*baseURL)

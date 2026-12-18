@@ -269,7 +269,9 @@ func TestDecimalAndVolumetricInt64EdgeCases(t *testing.T) {
 		{"-12.34", 2, -1234, "-12.34"},
 		{".5", 2, 50, "0.50"},
 		{"7.", 2, 700, "7.00"},
-		{"9.876", 2, 987, "9.87"},
+		{"9.8700", 2, 987, "9.87"},
+		{"9.876", 3, 9876, "9.876"},
+		{"0.8755", 4, 8755, "0.8755"},
 		{"15", 0, 15, "15"},
 	}
 	for _, tc := range cases {
@@ -282,7 +284,7 @@ func TestDecimalAndVolumetricInt64EdgeCases(t *testing.T) {
 		}
 	}
 
-	for _, bad := range []string{"", " ", "-", "+", "1.2.3", "12a.5", "99999999999999999999"} {
+	for _, bad := range []string{"", " ", "-", "+", "1.2.3", "12a.5", "9.876", "99999999999999999999"} {
 		if _, err := ParseDecimalInt64(bad, 2); err == nil {
 			t.Fatalf("expected ParseDecimalInt64(%q) error", bad)
 		}
@@ -1069,5 +1071,118 @@ func TestCheckEnvelopeMatchesCheck(t *testing.T) {
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("sample %d CheckEnvelope != Check:\ngot:  %+v\nwant: %+v", i, got, want)
 		}
+	}
+}
+
+func TestCurrencyMinorUnitsAndThreeDecimalCheckEnvelope(t *testing.T) {
+	for cur, want := range map[string]int{
+		"USD": 2,
+		"EUR": 2,
+		"KWD": 3,
+		"BHD": 3,
+		"OMR": 3,
+		"JOD": 3,
+		"TND": 3,
+		"JPY": 0,
+		"KRW": 0,
+		"VND": 0,
+		"":    2,
+	} {
+		if got := CurrencyMinorUnits(cur); got != want {
+			t.Fatalf("CurrencyMinorUnits(%q) = %d, want %d", cur, got, want)
+		}
+	}
+
+	// 3-decimal ISO 4217 currency (KWD) + 4-decimal RTD unit rate + 3-decimal weight
+	kwdFWB := strings.Join([]string{
+		"FWB/16",
+		"176-12345675KWILHR/T10K125.755",
+		"RTD/1/P10/K125.755/CQ/W126.0/R0.9980/T125.755/NG/OPTICAL SCANNERS/NH/901380",
+		"PPD/WT125.755/TX5.125/CT130.880",
+		"CVD/KWD//PP/PP/NVD/NCV/XXX",
+		"OCI/DE/CNE/T/DE1234567890",
+	}, "\n")
+	repKWD, err := Check([]byte(kwdFWB))
+	if err != nil {
+		t.Fatalf("Check KWD failed: %v", err)
+	}
+	if !repKWD.OK {
+		t.Fatalf("expected 3-decimal KWD + weight Check OK=true, got diagnostics=%+v", repKWD.Diagnostics)
+	}
+	if repKWD.ChargeReconciled == nil || !*repKWD.ChargeReconciled {
+		t.Fatalf("expected KWD ChargeReconciled=true, got %+v", repKWD.ChargeReconciled)
+	}
+	if repKWD.WeightReconciled == nil || !*repKWD.WeightReconciled {
+		t.Fatalf("expected 3-decimal WeightReconciled=true, got %+v", repKWD.WeightReconciled)
+	}
+
+	// 0-decimal JPY
+	jpyFWB := strings.Join([]string{
+		"FWB/16",
+		"176-12345675NRTFRA/T5K100.00",
+		"RTD/1/P5/K100.00/CQ/W100.0/R150/T15000/NG/OPTICAL SCANNERS/NH/901380",
+		"PPD/WT15000/TX1500/CT16500",
+		"CVD/JPY//PP/PP/NVD/NCV/XXX",
+		"OCI/DE/CNE/T/DE1234567890",
+	}, "\n")
+	repJPY, err := Check([]byte(jpyFWB))
+	if err != nil || !repJPY.OK {
+		t.Fatalf("expected JPY Check OK=true, got err=%v rep=%+v", err, repJPY)
+	}
+}
+
+func TestFormatWrap69FreeTextAndFHLTXTContinuations(t *testing.T) {
+	rawFWB := strings.Join([]string{
+		"FWB/16",
+		"176-12345675DXBLHR/T2K20.00",
+		"RTD/1/P2/K20.00/CQ/W20.0/R1.50/T30.00/NG/OPTICAL SCANNERS/NH/901380",
+		"OSI/PLEASE NOTIFY RECEIVING DOCK FOUR UPON ARRIVAL AT LONDON HEATHROW TERMINAL TWO",
+		"SSR/HANDLE WITH EXTREME CARE AND KEEP REFRIGERATED BETWEEN TWO AND EIGHT DEGREES CELSIUS",
+		"OCI/DE/CNE/T/DE1234567890",
+	}, "\n")
+	formatted, err := Format([]byte(rawFWB), true)
+	if err != nil {
+		t.Fatalf("Format(wrap69) failed: %v", err)
+	}
+	fStr := string(formatted)
+	for _, ln := range strings.Split(strings.TrimSpace(fStr), "\n") {
+		if len(ln) > 69 {
+			t.Fatalf("wrapped line >69 (%d): %q", len(ln), ln)
+		}
+		if ln == "OSI" || ln == "SSR" || ln == "TXT" {
+			t.Fatalf("Format(wrap69) emitted bare tag line %q in:\n%s", ln, fStr)
+		}
+	}
+
+	rawFHL := strings.Join([]string{
+		"FHL/4",
+		"MBI/176-12345675DXBFRA/T1K10.00",
+		"HBS/HAWB100/DXBFRA/1/K10.00/1/PRECISION OPTIC",
+		"TXT/PRECISION INDUSTRIAL LASER ALIGNMENT OPTICAL MODULES WITH CALIBRATION ACCESSORIES",
+		"HTS/901380",
+		"OCI/DE/CNE/T/DE1234567890",
+	}, "\n")
+	fmtFHL, err := Format([]byte(rawFHL), true)
+	if err != nil {
+		t.Fatalf("Format(FHL wrap69) failed: %v", err)
+	}
+	fhlStr := string(fmtFHL)
+	for _, ln := range strings.Split(strings.TrimSpace(fhlStr), "\n") {
+		if len(ln) > 69 {
+			t.Fatalf("wrapped FHL line >69 (%d): %q", len(ln), ln)
+		}
+		if ln == "TXT" {
+			t.Fatalf("Format(wrap69) emitted bare TXT line in:\n%s", fhlStr)
+		}
+	}
+	if strings.Count(fhlStr, "TXT/") != 1 || !strings.Contains(fhlStr, "\n/CALIBRATION ACCESSORIES") {
+		t.Fatalf("FHL TXT continuation should start with '/', not repeated TXT/:\n%s", fhlStr)
+	}
+	repFHL, err := Check(fmtFHL)
+	if err != nil {
+		t.Fatalf("Check(fmtFHL) error: %v", err)
+	}
+	if !repFHL.OK {
+		t.Fatalf("expected wrapped FHL TXT continuation to pass Check(), got %+v\n%s", repFHL.Diagnostics, fhlStr)
 	}
 }

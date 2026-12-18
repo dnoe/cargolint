@@ -21,9 +21,26 @@ builds:
       - arm64
     ldflags:
       - -s -w -X main.version={{.Version}} -X main.commit={{.ShortCommit}}
+  - id: cargoconform
+    main: ./cmd/cargoconform
+    binary: cargoconform
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+      - windows
+    goarch:
+      - amd64
+      - arm64
+    ldflags:
+      - -s -w -X main.version={{.Version}} -X main.commit={{.ShortCommit}}
 
 archives:
   - id: default
+    builds:
+      - cargolint
+      - cargoconform
     format: tar.gz
     format_overrides:
       - goos: windows
