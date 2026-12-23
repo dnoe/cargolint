@@ -16,6 +16,7 @@ type TypeBHeader struct {
 	Recipients      []string `json:"recipients,omitempty"`
 	Origin          string   `json:"origin,omitempty"`
 	OriginTimestamp string   `json:"origin_timestamp,omitempty"`
+	RawLines        []Line   `json:"-"`
 }
 
 // Line represents a single logical Cargo-IMP / Type B line.

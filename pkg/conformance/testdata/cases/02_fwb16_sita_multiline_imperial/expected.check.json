@@ -8,8 +8,19 @@
     "valid": true
   },
   "charge_reconciled": true,
-  "diagnostics": null,
-  "ics2_ready": true,
+  "diagnostics": [
+    {
+      "code": "WARN_ICS2_MISSING_SHP",
+      "message": "no SHP shipper segment found (required for EU ICS2 and US CBP ACAS)",
+      "severity": "warning"
+    },
+    {
+      "code": "WARN_ICS2_MISSING_CNE",
+      "message": "no CNE consignee segment found (required for EU ICS2 and US CBP ACAS)",
+      "severity": "warning"
+    }
+  ],
+  "ics2_ready": false,
   "line_count": 8,
   "max_line_len": 41,
   "message_type": "FWB",

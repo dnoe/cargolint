@@ -30,28 +30,30 @@ func ComputeAWBCheckDigit(serial7 string) (byte, error) {
 	return byte('0' + (n % 7)), nil
 }
 
-// ValidateAWB parses an 11-digit AWB (with optional hyphen or spaces) and checks its Mod-7 digit.
+// ValidateAWB parses an 11-digit AWB (11 bare digits, NNN-NNNNNNNN, or NNN NNNNNNNN) and checks its Mod-7 digit.
 func ValidateAWB(s string) (AWB, error) {
 	trimmed := strings.TrimSpace(s)
-	var digits [11]byte
-	n := 0
-	for i := 0; i < len(trimmed); i++ {
-		ch := trimmed[i]
-		if ch == '-' || ch == ' ' || ch == '\t' {
-			continue
+	var digits string
+	switch len(trimmed) {
+	case 11:
+		digits = trimmed
+	case 12:
+		if trimmed[3] != '-' && trimmed[3] != ' ' && trimmed[3] != '\t' {
+			return AWB{}, fmt.Errorf("invalid AWB format %q: expected NNN-NNNNNNNN or 11 digits", s)
 		}
-		if ch < '0' || ch > '9' || n >= 11 {
-			return AWB{}, fmt.Errorf("invalid AWB format %q: expected 3-digit prefix + 7-digit serial + 1 check digit", s)
-		}
-		digits[n] = ch
-		n++
-	}
-	if n != 11 {
+		digits = trimmed[:3] + trimmed[4:]
+	default:
 		return AWB{}, fmt.Errorf("invalid AWB format %q: expected 3-digit prefix + 7-digit serial + 1 check digit", s)
 	}
-	prefix := string(digits[0:3])
-	serial := string(digits[3:10])
-	check := string(digits[10:11])
+	if !isAllDigits(digits) {
+		return AWB{}, fmt.Errorf("invalid AWB format %q: expected 3-digit prefix + 7-digit serial + 1 check digit", s)
+	}
+	prefix := digits[0:3]
+	if prefix == "000" {
+		return AWB{}, fmt.Errorf("invalid AWB prefix %q: 000 is not a valid IATA airline prefix", prefix)
+	}
+	serial := digits[3:10]
+	check := digits[10:11]
 	expected, err := ComputeAWBCheckDigit(serial)
 	if err != nil {
 		return AWB{}, err
@@ -115,6 +117,9 @@ func ParseDecimalInt64(s string, scale int) (int64, error) {
 	if len(parts) == 2 {
 		fracPart = parts[1]
 	}
+	if intPart == "" && fracPart == "" {
+		return 0, fmt.Errorf("invalid decimal %q", orig)
+	}
 	if intPart == "" {
 		intPart = "0"
 	}
@@ -131,6 +136,9 @@ func ParseDecimalInt64(s string, scale int) (int64, error) {
 	}
 	for len(fracPart) < scale {
 		fracPart += "0"
+	}
+	if neg && scale == 0 && intPart == "9223372036854775808" {
+		return math.MinInt64, nil
 	}
 	iv, err := strconv.ParseInt(intPart, 10, 64)
 	if err != nil {
@@ -286,6 +294,22 @@ func CheckEnvelope(env *Envelope) (*CheckReport, error) {
 		ICS2Ready:   true,
 	}
 
+	if env.Header != nil {
+		for _, ln := range env.Header.RawLines {
+			if len(ln.Raw) > rep.MaxLineLen {
+				rep.MaxLineLen = len(ln.Raw)
+			}
+			if len(ln.Raw) > 69 {
+				rep.Diagnostics = append(rep.Diagnostics, Diagnostic{
+					Severity: "warning",
+					Code:     "WARN_LINE_OVER_69",
+					Line:     ln.Number,
+					Message:  fmt.Sprintf("Type B header line length %d exceeds 69-character SITA/ARINC Type B limit", len(ln.Raw)),
+					Hint:     "Wrap recipient address lines to 69 characters or fewer before transmitting over Type B.",
+				})
+			}
+		}
+	}
 	for _, ln := range env.Lines {
 		if len(ln.Raw) > rep.MaxLineLen {
 			rep.MaxLineLen = len(ln.Raw)
@@ -341,6 +365,22 @@ func CheckEnvelope(env *Envelope) (*CheckReport, error) {
 	// charge precision (up to 4 decimals) when CVD is absent.
 	var cvdCurrency string
 	inferredChargeScale := 2
+	if env.Header != nil {
+		for _, ln := range env.Header.RawLines {
+			if len(ln.Raw) > rep.MaxLineLen {
+				rep.MaxLineLen = len(ln.Raw)
+			}
+			if len(ln.Raw) > 69 {
+				rep.Diagnostics = append(rep.Diagnostics, Diagnostic{
+					Severity: "warning",
+					Code:     "WARN_LINE_OVER_69",
+					Line:     ln.Number,
+					Message:  fmt.Sprintf("Type B header line length %d exceeds 69-character SITA/ARINC Type B limit", len(ln.Raw)),
+					Hint:     "Wrap recipient address lines to 69 characters or fewer before transmitting over Type B.",
+				})
+			}
+		}
+	}
 	for _, ln := range env.Lines {
 		if ln.Section == "CVD" && len(ln.Fields) >= 2 && cvdCurrency == "" {
 			c := strings.ToUpper(strings.TrimSpace(ln.Fields[1]))
@@ -348,6 +388,25 @@ func CheckEnvelope(env *Envelope) (*CheckReport, error) {
 				cvdCurrency = c
 			}
 		}
+		if env.MessageType == "UCM" && (ln.Section == "IN" || ln.Section == "OUT" || strings.HasPrefix(strings.TrimSpace(ln.Raw), "IN/") || strings.HasPrefix(strings.TrimSpace(ln.Raw), "OUT/")) {
+			for _, f := range ln.Fields {
+				cand := strings.TrimSpace(f)
+				if cand == "" || cand == "IN" || cand == "OUT" {
+					continue
+				}
+				if len(cand) >= 6 && isAlphaPrefix3(cand) && !ValidateULD(cand) {
+					rep.OK = false
+					rep.Diagnostics = append(rep.Diagnostics, Diagnostic{
+						Severity: "error",
+						Code:     "ERR_INVALID_ULD",
+						Line:     ln.Number,
+						Message:  fmt.Sprintf("invalid IATA ULD identifier %q in UCM %s line", cand, ln.Section),
+						Hint:     "Expected 3-letter type + 4-5 digits + 2-3 char owner code (e.g. AKE12345EK).",
+					})
+				}
+			}
+		}
+
 		if ln.Section == "RTD" {
 			allow := !(ln.IsContinuation && len(ln.Fields) > 0 && isRTDDescriptorTag(strings.TrimSpace(ln.Fields[0])))
 			for _, rf := range ln.Fields {
@@ -387,6 +446,8 @@ func CheckEnvelope(env *Envelope) (*CheckReport, error) {
 	const weightScale = 3
 
 	hasOCI := false
+	hasSHP := false
+	hasCNE := false
 	hasHS6 := false
 	type goodsEntry struct {
 		text   string
@@ -501,12 +562,35 @@ func CheckEnvelope(env *Envelope) (*CheckReport, error) {
 			}
 		}
 
+		if ln.Section == "SHP" {
+			hasSHP = true
+		}
+		if ln.Section == "CNE" {
+			hasCNE = true
+		}
 		if ln.Section == "OCI" {
-			hasOCI = true
-			if curFHLHouse != nil {
-				curFHLHouse.hasOCI = true
+			hasNonEmptyOCI := false
+			for i := 1; i < len(ln.Fields); i++ {
+				if strings.TrimSpace(ln.Fields[i]) != "" {
+					hasNonEmptyOCI = true
+					break
+				}
+			}
+			if hasNonEmptyOCI {
+				hasOCI = true
+				if curFHLHouse != nil {
+					curFHLHouse.hasOCI = true
+				} else {
+					fhlMasterHasOCI = true
+				}
 			} else {
-				fhlMasterHasOCI = true
+				rep.ICS2Ready = false
+				rep.Diagnostics = append(rep.Diagnostics, Diagnostic{
+					Severity: "warning",
+					Code:     "WARN_ICS2_MISSING_OCI",
+					Line:     ln.Number,
+					Message:  "OCI segment contains no customs/security control values",
+				})
 			}
 		}
 
@@ -546,18 +630,41 @@ func CheckEnvelope(env *Envelope) (*CheckReport, error) {
 			}
 			fhlHouses = append(fhlHouses, fhlHouseAudit{hawb: hawb})
 			curFHLHouse = &fhlHouses[len(fhlHouses)-1]
-			// Accumulate HBS house pieces & weight for MBI-vs-HBS reconciliation.
+			// Accumulate HBS house pieces & weight for MBI-vs-HBS reconciliation with overflow checks.
 			if env.MessageType == "FHL" && len(ln.Fields) >= 4 {
 				f3 := strings.TrimSpace(ln.Fields[3])
 				if isAllDigits(f3) {
-					if pcs, errP := strconv.ParseInt(f3, 10, 64); errP == nil {
-						rtdPieces, _ = addInt64Checked(rtdPieces, pcs)
+					pcs, errP := strconv.ParseInt(f3, 10, 64)
+					var okP bool
+					if errP == nil {
+						rtdPieces, okP = addInt64Checked(rtdPieces, pcs)
+					}
+					if errP != nil || !okP {
+						rep.OK = false
+						rep.Diagnostics = append(rep.Diagnostics, Diagnostic{
+							Severity: "error",
+							Code:     "ERR_NUMERIC_OVERFLOW",
+							Line:     ln.Number,
+							Message:  fmt.Sprintf("HBS piece count %q overflows int64", f3),
+						})
 					}
 					if len(ln.Fields) >= 5 {
 						if mw := reRTDWt.FindStringSubmatch(strings.TrimSpace(ln.Fields[4])); len(mw) == 3 {
-							if w, errW := ParseDecimalInt64(mw[2], weightScale); errW == nil {
+							w, errW := ParseDecimalInt64(mw[2], weightScale)
+							var okW bool
+							if errW == nil {
 								hasRTD = true
-								rtdWeightThousandths, _ = addInt64Checked(rtdWeightThousandths, w)
+								rtdWeightThousandths, okW = addInt64Checked(rtdWeightThousandths, w)
+							}
+							if errW != nil || !okW {
+								rep.OK = false
+								rep.Diagnostics = append(rep.Diagnostics, Diagnostic{
+									Severity: "error",
+									Code:     "ERR_NUMERIC_OVERFLOW",
+									Line:     ln.Number,
+									Message:  fmt.Sprintf("HBS weight %q invalid or overflows int64", ln.Fields[4]),
+								})
+							} else {
 								if rtdWeightUnit == "" {
 									rtdWeightUnit = mw[1]
 								} else if rtdWeightUnit != mw[1] {
@@ -567,12 +674,35 @@ func CheckEnvelope(env *Envelope) (*CheckReport, error) {
 						}
 					}
 				} else if mp := rePCSWt.FindStringSubmatch(f3); len(mp) == 4 {
-					if pcs, errP := strconv.ParseInt(mp[1], 10, 64); errP == nil {
-						rtdPieces, _ = addInt64Checked(rtdPieces, pcs)
+					pcs, errP := strconv.ParseInt(mp[1], 10, 64)
+					var okP bool
+					if errP == nil {
+						rtdPieces, okP = addInt64Checked(rtdPieces, pcs)
 					}
-					if w, errW := ParseDecimalInt64(mp[3], weightScale); errW == nil {
+					if errP != nil || !okP {
+						rep.OK = false
+						rep.Diagnostics = append(rep.Diagnostics, Diagnostic{
+							Severity: "error",
+							Code:     "ERR_NUMERIC_OVERFLOW",
+							Line:     ln.Number,
+							Message:  fmt.Sprintf("HBS piece count %q overflows int64", f3),
+						})
+					}
+					w, errW := ParseDecimalInt64(mp[3], weightScale)
+					var okW bool
+					if errW == nil {
 						hasRTD = true
-						rtdWeightThousandths, _ = addInt64Checked(rtdWeightThousandths, w)
+						rtdWeightThousandths, okW = addInt64Checked(rtdWeightThousandths, w)
+					}
+					if errW != nil || !okW {
+						rep.OK = false
+						rep.Diagnostics = append(rep.Diagnostics, Diagnostic{
+							Severity: "error",
+							Code:     "ERR_NUMERIC_OVERFLOW",
+							Line:     ln.Number,
+							Message:  fmt.Sprintf("HBS weight %q invalid or overflows int64", f3),
+						})
+					} else {
 						if rtdWeightUnit == "" {
 							rtdWeightUnit = mp[2]
 						} else if rtdWeightUnit != mp[2] {
@@ -582,14 +712,43 @@ func CheckEnvelope(env *Envelope) (*CheckReport, error) {
 				}
 			}
 		}
-		if ln.Section == "HBS" && len(ln.Fields) >= 6 {
-			// Capture the HBS manifest goods summary per house (preferring full TXT continuations if present).
-			last := strings.TrimSpace(ln.Fields[len(ln.Fields)-1])
-			if last != "" && !isAllDigits(last) && !strings.HasPrefix(last, "SLAC") && !reRTDWt.MatchString(last) && !rePCSWt.MatchString(last) {
-				if curFHLHouse != nil && curFHLHouse.hbsSummary == "" {
-					curFHLHouse.hbsSummary = last
-				} else if curFHLHouse == nil {
-					goodsDescs = append(goodsDescs, goodsEntry{text: last})
+		if ln.Section == "HBS" {
+			// Capture HBS manifest goods summary, handling trailing empty slash fields and compact T1K10/GOODS forms.
+			endIdx := len(ln.Fields) - 1
+			for endIdx >= 0 && strings.TrimSpace(ln.Fields[endIdx]) == "" {
+				endIdx--
+			}
+			minIdx := 4
+			if ln.IsContinuation {
+				minIdx = 0
+			}
+			if endIdx >= minIdx {
+				last := strings.TrimSpace(ln.Fields[endIdx])
+				if last != "" && !isAllDigits(last) && !strings.HasPrefix(last, "SLAC") && !reRTDWt.MatchString(last) && !rePCSWt.MatchString(last) {
+					if curFHLHouse != nil && curFHLHouse.hbsSummary == "" {
+						curFHLHouse.hbsSummary = last
+					} else if curFHLHouse == nil {
+						goodsDescs = append(goodsDescs, goodsEntry{text: last})
+					}
+				}
+			}
+		}
+
+		if env.MessageType == "UCM" && (ln.Section == "IN" || ln.Section == "OUT" || strings.HasPrefix(strings.TrimSpace(ln.Raw), "IN/") || strings.HasPrefix(strings.TrimSpace(ln.Raw), "OUT/")) {
+			for _, f := range ln.Fields {
+				cand := strings.TrimSpace(f)
+				if cand == "" || cand == "IN" || cand == "OUT" {
+					continue
+				}
+				if len(cand) >= 6 && isAlphaPrefix3(cand) && !ValidateULD(cand) {
+					rep.OK = false
+					rep.Diagnostics = append(rep.Diagnostics, Diagnostic{
+						Severity: "error",
+						Code:     "ERR_INVALID_ULD",
+						Line:     ln.Number,
+						Message:  fmt.Sprintf("invalid IATA ULD identifier %q in UCM %s line", cand, ln.Section),
+						Hint:     "Expected 3-letter type + 4-5 digits + 2-3 char owner code (e.g. AKE12345EK).",
+					})
 				}
 			}
 		}
@@ -609,7 +768,7 @@ func CheckEnvelope(env *Envelope) (*CheckReport, error) {
 					allowRateTokens = false
 					if (f == "NG" || f == "NC") && i+1 < len(ln.Fields) {
 						desc := strings.TrimSpace(ln.Fields[i+1])
-						if desc != "" {
+						if desc != "" && !isRTDDescriptorTag(desc) {
 							if f == "NC" {
 								curNC = append(curNC, desc)
 							} else {
@@ -627,7 +786,15 @@ func CheckEnvelope(env *Envelope) (*CheckReport, error) {
 				if !allowRateTokens {
 					continue
 				}
-				if m := reRTDPcs.FindStringSubmatch(f); len(m) == 2 {
+				if strings.HasPrefix(f, "T") && len(f) > 1 && strings.Contains(f, "K") && !rePCSWt.MatchString(f) {
+					rep.OK = false
+					rep.Diagnostics = append(rep.Diagnostics, Diagnostic{
+						Severity: "error",
+						Code:     "ERR_NUMERIC_OVERFLOW",
+						Line:     ln.Number,
+						Message:  fmt.Sprintf("RTD pieces/weight token %q is invalid", f),
+					})
+				} else if m := reRTDPcs.FindStringSubmatch(f); len(m) == 2 {
 					p, err := strconv.ParseInt(m[1], 10, 64)
 					var ok bool
 					if err == nil {
@@ -663,7 +830,17 @@ func CheckEnvelope(env *Envelope) (*CheckReport, error) {
 							rtdMixedUnits = true
 						}
 					}
-				} else if strings.HasPrefix(f, "T") && len(f) > 1 && isDecimalString(f[1:]) && !strings.Contains(f, "K") && !strings.Contains(f, "L") {
+				} else if strings.HasPrefix(f, "T") && len(f) > 1 && !strings.Contains(f, "K") && !strings.Contains(f, "L") {
+					if !isDecimalString(f[1:]) {
+						rep.OK = false
+						rep.Diagnostics = append(rep.Diagnostics, Diagnostic{
+							Severity: "error",
+							Code:     "ERR_NUMERIC_OVERFLOW",
+							Line:     ln.Number,
+							Message:  fmt.Sprintf("RTD charge %q is not a valid decimal", f),
+						})
+						continue
+					}
 					c, err := ParseDecimalInt64(f[1:], chargeScale)
 					var ok bool
 					if err == nil {
@@ -690,10 +867,26 @@ func CheckEnvelope(env *Envelope) (*CheckReport, error) {
 			}
 			for _, rawF := range ln.Fields {
 				f := strings.TrimSpace(rawF)
-				if len(f) <= 2 || !isDecimalString(f[2:]) {
+				if len(f) <= 2 {
 					continue
 				}
 				tag := f[:2]
+				switch tag {
+				case "WT", "VC", "TX", "OA", "OC", "CT":
+					if !isDecimalString(f[2:]) {
+						cb.overflow = true
+						rep.OK = false
+						rep.Diagnostics = append(rep.Diagnostics, Diagnostic{
+							Severity: "error",
+							Code:     "ERR_CHARGE_INVALID",
+							Line:     ln.Number,
+							Message:  fmt.Sprintf("summary charge %q is not a valid decimal", f),
+						})
+						continue
+					}
+				default:
+					continue
+				}
 				switch tag {
 				case "WT", "VC", "TX", "OA", "OC":
 					v, err := ParseDecimalInt64(f[2:], chargeScale)
@@ -796,7 +989,7 @@ func CheckEnvelope(env *Envelope) (*CheckReport, error) {
 		}
 	}
 
-	if env.MessageType == "FWB" && hasSummaryCharge && hasRTD && rtdChargeMinor > 0 {
+	if env.MessageType == "FWB" && hasSummaryCharge && hasRTD {
 		chgOK := summaryWeightChargeMinor == rtdChargeMinor
 		rep.ChargeReconciled = &chgOK
 		if !chgOK {
@@ -827,6 +1020,30 @@ func CheckEnvelope(env *Envelope) (*CheckReport, error) {
 
 	// EU ICS2 / US ACAS readiness checks for FWB and FHL.
 	if env.MessageType == "FWB" || env.MessageType == "FHL" {
+		if !hasSHP {
+			rep.ICS2Ready = false
+			rep.Diagnostics = append(rep.Diagnostics, Diagnostic{
+				Severity: "warning",
+				Code:     "WARN_ICS2_MISSING_SHP",
+				Message:  "no SHP shipper segment found (required for EU ICS2 and US CBP ACAS)",
+			})
+		}
+		if !hasCNE {
+			rep.ICS2Ready = false
+			rep.Diagnostics = append(rep.Diagnostics, Diagnostic{
+				Severity: "warning",
+				Code:     "WARN_ICS2_MISSING_CNE",
+				Message:  "no CNE consignee segment found (required for EU ICS2 and US CBP ACAS)",
+			})
+		}
+		if len(goodsDescs) == 0 {
+			rep.ICS2Ready = false
+			rep.Diagnostics = append(rep.Diagnostics, Diagnostic{
+				Severity: "warning",
+				Code:     "WARN_ICS2_MISSING_GOODS",
+				Message:  "no goods description (/NG/, /NC/, TXT/, or HBS summary) found",
+			})
+		}
 		isMasterConsolidation := false
 		for _, g := range goodsDescs {
 			if env.MessageType == "FWB" && (g.fromNC || isConsolidationMarker(g.text)) {
@@ -922,7 +1139,13 @@ func isRTDDescriptorTag(tag string) bool {
 
 func normalizeGoodsDesc(desc string) string {
 	norm := strings.ToLower(strings.TrimSpace(desc))
-	norm = strings.Trim(norm, ".,;:-/\"'")
+	norm = strings.Map(func(r rune) rune {
+		switch r {
+		case '.', ',', ';', ':', '-', '/', '"', '\'', '(', ')', '[', ']':
+			return ' '
+		}
+		return r
+	}, norm)
 	return strings.Join(strings.Fields(norm), " ")
 }
 
@@ -946,9 +1169,12 @@ func isVagueGoodsDescription(desc string) bool {
 
 // IsVagueGoodsDescription reports whether a goods description violates EU ICS2 stop-word rules.
 func IsVagueGoodsDescription(desc string) bool {
+	if strings.TrimSpace(desc) == "" {
+		return false
+	}
 	norm := normalizeGoodsDesc(desc)
 	if norm == "" {
-		return false
+		return true
 	}
 	for _, stop := range ICS2VagueDescriptions {
 		if norm == stop {

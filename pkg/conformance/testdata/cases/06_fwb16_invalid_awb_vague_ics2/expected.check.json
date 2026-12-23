@@ -26,6 +26,16 @@
       "severity": "error"
     },
     {
+      "code": "WARN_ICS2_MISSING_SHP",
+      "message": "no SHP shipper segment found (required for EU ICS2 and US CBP ACAS)",
+      "severity": "warning"
+    },
+    {
+      "code": "WARN_ICS2_MISSING_CNE",
+      "message": "no CNE consignee segment found (required for EU ICS2 and US CBP ACAS)",
+      "severity": "warning"
+    },
+    {
       "code": "WARN_ICS2_MISSING_OCI",
       "message": "no OCI customs/security control segment found (EORI, RA, KC, or SPX recommended for EU ICS2)",
       "severity": "warning"

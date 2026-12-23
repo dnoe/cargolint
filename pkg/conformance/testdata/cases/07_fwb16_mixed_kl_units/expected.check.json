@@ -14,9 +14,19 @@
       "hint": "Use consistent weight units (K for kilograms or L for pounds) across AWB header and RTD rate lines.",
       "message": "header weight unit (K) does not match RTD rate-line weight unit (L)",
       "severity": "error"
+    },
+    {
+      "code": "WARN_ICS2_MISSING_SHP",
+      "message": "no SHP shipper segment found (required for EU ICS2 and US CBP ACAS)",
+      "severity": "warning"
+    },
+    {
+      "code": "WARN_ICS2_MISSING_CNE",
+      "message": "no CNE consignee segment found (required for EU ICS2 and US CBP ACAS)",
+      "severity": "warning"
     }
   ],
-  "ics2_ready": true,
+  "ics2_ready": false,
   "line_count": 7,
   "max_line_len": 42,
   "message_type": "FWB",

@@ -18,13 +18,46 @@ const MaxBatchMessages = 250
 
 var (
 	reMsgVersioned   = regexp.MustCompile(`^([A-Z]{3})/([0-9]{1,2})$`)
-	reTypeBPrio      = regexp.MustCompile(`^(QK|QU|QD|QN|QS|QP)(?:\s+[A-Z0-9]{7,8})+$`)
+	reTypeBPrio      = regexp.MustCompile(`^(QK|QU|QD|QN|QS|QP|QX)(?:\s+[A-Z0-9]{7,8})+$`)
 	reTypeBAddrRow   = regexp.MustCompile(`^[A-Z0-9]{7,8}(?:\s+[A-Z0-9]{7,8})*$`)
-	reTypeBOrigin    = regexp.MustCompile(`^\.[A-Z0-9-]{7,10}(?:/[A-Z0-9-]{1,12})?(?:\s+[A-Z0-9/-]{2,20})*$`)
+	reTypeBOrigin    = regexp.MustCompile(`^\.[A-Z0-9-]{1,10}(?:/[A-Z0-9-]{1,12})?(?:\s+[A-Z0-9/-]{2,20})*$`)
 	reAWBExtract     = regexp.MustCompile(`(?:^|[\s/])([0-9]{3})[- ]?([0-9]{7})([0-9])(?:$|[A-Z/\s])`)
 	reOpFlightHeader = regexp.MustCompile(`^[A-Z0-9]{2,3}[0-9]{1,4}/[0-9]{1,2}(?:\.[A-Z0-9-]+)*(?:\.[A-Z]{3})?\b`)
-	opMsgTypes       = map[string]bool{"MVT": true, "LDM": true, "UCM": true, "CPM": true, "LIR": true}
+	opMsgTypes       = map[string]bool{"MVT": true, "LDM": true, "UCM": true, "CPM": true, "LIR": true, "FSR": true}
+	knownMsgVersions = map[string][2]int{
+		"FWB": {1, 17},
+		"FHL": {1, 5},
+		"FSU": {1, 15},
+		"FFM": {1, 9},
+		"FFR": {1, 8},
+		"FFA": {1, 4},
+		"FVA": {1, 2},
+		"FVR": {1, 2},
+		"FSA": {1, 15},
+		"FMA": {1, 2},
+		"FNA": {1, 2},
+		"FBL": {1, 4},
+		"FAD": {1, 2},
+		"FZB": {1, 4},
+		"FZC": {1, 4},
+		"FSR": {1, 2},
+	}
 )
+
+func isValidMsgTypeVersion(msgType, verStr string) bool {
+	bounds, ok := knownMsgVersions[msgType]
+	if !ok {
+		return false
+	}
+	v := 0
+	for i := 0; i < len(verStr); i++ {
+		if verStr[i] < '0' || verStr[i] > '9' {
+			return false
+		}
+		v = v*10 + int(verStr[i]-'0')
+	}
+	return v >= bounds[0] && v <= bounds[1]
+}
 
 func isTypeBFramingStart(ln string) bool {
 	return ln == "ZCZC" || strings.HasPrefix(ln, "ZCZC ")
@@ -194,7 +227,7 @@ func splitMessagesLineFramed(b []byte, maxMessages int) ([][]byte, bool) {
 			continue
 		}
 		if hasBody && !inAckEcho {
-			shouldSplit := reTypeBPrio.MatchString(ln)
+			shouldSplit := reTypeBPrio.MatchString(ln) || reTypeBOrigin.MatchString(ln)
 			if !shouldSplit && isMsgStartLine(ln) {
 				if curMsgType == "FFM" && opMsgTypes[ln] {
 					shouldSplit = reOpFlightHeader.MatchString(nextNonBlankLine(b, pos))
@@ -209,7 +242,7 @@ func splitMessagesLineFramed(b []byte, maxMessages int) ([][]byte, bool) {
 			}
 		}
 		if !hasBody {
-			if m := reMsgVersioned.FindStringSubmatch(ln); len(m) == 3 {
+			if m := reMsgVersioned.FindStringSubmatch(ln); len(m) == 3 && isValidMsgTypeVersion(m[1], m[2]) {
 				hasBody = true
 				curMsgType = m[1]
 				if m[1] == "FNA" || m[1] == "FMA" {
@@ -266,10 +299,7 @@ func cleanControlLine(line []byte) string {
 
 func isMsgStartLine(ln string) bool {
 	if m := reMsgVersioned.FindStringSubmatch(ln); len(m) == 3 {
-		switch m[1] {
-		case "FWB", "FHL", "FSU", "FFM", "FFR", "FFA", "FVA", "FVR", "FSA", "FMA", "FNA":
-			return true
-		}
+		return isValidMsgTypeVersion(m[1], m[2])
 	}
 	return opMsgTypes[ln]
 }
@@ -317,8 +347,15 @@ func parseEnvelopeLines(lines []string, hadNonSpace bool) (*Envelope, error) {
 	idx := start
 
 	// Optional Type B addressing header:
-	//   Priority + 1..4 lines of 7-8 char recipient addresses, followed by .ORIGIN [DDHHMM[/CSN] [SIG]].
-	firstTrim := strings.TrimSpace(lines[idx])
+	//   [PDM] Priority + lines of 7-8 char recipient addresses (up to 32), followed by .ORIGIN [DDHHMM[/CSN] [SIG]] [PDM].
+	headerStart := idx
+	for idx < end && strings.TrimSpace(lines[idx]) == "PDM" {
+		idx++
+	}
+	firstTrim := ""
+	if idx < end {
+		firstTrim = strings.TrimSpace(lines[idx])
+	}
 	if reTypeBPrio.MatchString(firstTrim) {
 		toks := strings.Fields(firstTrim)
 		hdr := &TypeBHeader{
@@ -326,13 +363,16 @@ func parseEnvelopeLines(lines []string, hadNonSpace bool) (*Envelope, error) {
 			Recipients: append([]string(nil), toks[1:]...),
 		}
 		idx++
-		// Up to 5 additional recipient continuation lines before .ORIGIN or message start.
-		for extraRows := 0; extraRows < 5 && idx < end; extraRows++ {
+		// Additional recipient continuation lines (up to 32 total recipients) before .ORIGIN or message start.
+		for len(hdr.Recipients) < 32 && idx < end {
 			cand := strings.TrimSpace(lines[idx])
-			if cand == "" || strings.HasPrefix(cand, ".") || isMsgStartLine(cand) || !reTypeBAddrRow.MatchString(cand) {
+			if cand == "" || cand == "PDM" || strings.HasPrefix(cand, ".") || isMsgStartLine(cand) || !reTypeBAddrRow.MatchString(cand) {
 				break
 			}
 			hdr.Recipients = append(hdr.Recipients, strings.Fields(cand)...)
+			idx++
+		}
+		if idx < end && strings.TrimSpace(lines[idx]) == "PDM" {
 			idx++
 		}
 		if idx < end {
@@ -342,12 +382,29 @@ func parseEnvelopeLines(lines []string, hadNonSpace bool) (*Envelope, error) {
 				idx++
 			}
 		}
+		if idx < end && strings.TrimSpace(lines[idx]) == "PDM" {
+			idx++
+		}
 		env.Header = hdr
 	} else if reTypeBOrigin.MatchString(firstTrim) {
 		hdr := &TypeBHeader{}
 		parseOriginInto(firstTrim, hdr)
 		env.Header = hdr
 		idx++
+		if idx < end && strings.TrimSpace(lines[idx]) == "PDM" {
+			idx++
+		}
+	}
+	if env.Header != nil {
+		for hi := headerStart; hi < idx && hi < end; hi++ {
+			if strings.TrimSpace(lines[hi]) == "" {
+				continue
+			}
+			env.Header.RawLines = append(env.Header.RawLines, Line{
+				Number: hi + 1,
+				Raw:    lines[hi],
+			})
+		}
 	}
 
 	for idx < end && strings.TrimSpace(lines[idx]) == "" {
@@ -359,6 +416,9 @@ func parseEnvelopeLines(lines []string, hadNonSpace bool) (*Envelope, error) {
 
 	msgLine := strings.TrimSpace(lines[idx])
 	if m := reMsgVersioned.FindStringSubmatch(msgLine); len(m) == 3 {
+		if !isValidMsgTypeVersion(m[1], m[2]) {
+			return nil, ErrUnknownMsgHeader
+		}
 		env.MessageType = m[1]
 		env.Version = m[2]
 	} else if opMsgTypes[msgLine] {
@@ -368,6 +428,7 @@ func parseEnvelopeLines(lines []string, hadNonSpace bool) (*Envelope, error) {
 	}
 
 	var curSection string
+	seenFirstBody := false
 	for i := idx; i < end; i++ {
 		rawLine := lines[i]
 		trimmed := strings.TrimSpace(rawLine)
@@ -401,7 +462,7 @@ func parseEnvelopeLines(lines []string, hadNonSpace bool) (*Envelope, error) {
 				if isSectionTag(cand) {
 					ln.Section = cand
 					curSection = cand
-				} else if env.MessageType != "" && i == idx+1 {
+				} else if env.MessageType != "" && !seenFirstBody {
 					ln.Section = "AWB"
 					curSection = "AWB"
 				} else {
@@ -410,8 +471,11 @@ func parseEnvelopeLines(lines []string, hadNonSpace bool) (*Envelope, error) {
 				}
 			}
 		}
+		seenFirstBody = true
 
-		if env.AWB == nil && ln.Section != "AGT" && ln.Section != "OCI" && ln.Section != "SHP" && ln.Section != "CNE" {
+		if env.AWB == nil && env.MessageType != "MVT" && env.MessageType != "LDM" && env.MessageType != "UCM" &&
+			ln.Section != "AGT" && ln.Section != "OCI" && ln.Section != "SHP" && ln.Section != "CNE" &&
+			ln.Section != "NFY" && ln.Section != "ANF" && ln.Section != "OSI" && ln.Section != "SSR" && ln.Section != "SI" {
 			if awb, ok := extractFirstAWB(trimmed); ok {
 				env.AWB = &awb
 			}

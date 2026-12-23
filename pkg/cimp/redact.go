@@ -11,11 +11,12 @@ import (
 
 var (
 	reRedactedAWBSep  = regexp.MustCompile(`([0-9]{3})([- ])([0-9]{7})([0-9])`)
-	reRedactedAWBBare = regexp.MustCompile(`(^|[/\s])([0-9]{3})([0-9]{7})([0-9])($|[A-Z/\s])`)
-	reMonetaryPref    = regexp.MustCompile(`\b(WT|VC|TX|OC|OA|CT|R|T)([0-9]+(?:\.[0-9]+)?)\b`)
-	reOTHChargePref   = regexp.MustCompile(`([A-Z]{2,3})([0-9]+(?:\.[0-9]+)?)`)
+	reRedactedAWBBare = regexp.MustCompile(`[0-9]{11}`)
+	reMonetaryPref    = regexp.MustCompile(`(WT|VC|TX|OC|OA|CT|R|T)((?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+))`)
+	reOTHChargePref   = regexp.MustCompile(`([A-Z]{2,3})((?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+))`)
 	reAccountSegment  = regexp.MustCompile(`^/(?:[A-Z0-9]{6,20})$`)
 	reFSUPiecesWtTok  = regexp.MustCompile(`^[TPS][0-9]+(?:[KL][0-9]+(?:\.[0-9]+)?)?`)
+	reFSUTimestampTok = regexp.MustCompile(`^[0-9]{2}(?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)[0-9]{4}(?:[0-9]{2})?$`)
 )
 
 // Redact deterministically masks shipper/consignee/agent names, addresses, account numbers,
@@ -31,6 +32,7 @@ func Redact(raw []byte) ([]byte, error) {
 	partyLineIdx := 0
 	inHeaderAddrs := false
 	seenBody := false
+	curMsgType := ""
 
 	for i, rawLine := range lines {
 		trimmed := strings.TrimSpace(rawLine)
@@ -38,8 +40,17 @@ func Redact(raw []byte) ([]byte, error) {
 			continue
 		}
 
+		if isTypeBFramingStart(trimmed) || isTypeBFramingEnd(trimmed) {
+			inHeaderAddrs = false
+			seenBody = false
+			curSection = ""
+			partyLineIdx = 0
+			curMsgType = ""
+			continue
+		}
+
 		if !seenBody {
-			if isTypeBFramingStart(trimmed) {
+			if trimmed == "PDM" {
 				continue
 			}
 			if reTypeBPrio.MatchString(trimmed) {
@@ -53,13 +64,16 @@ func Redact(raw []byte) ([]byte, error) {
 				inHeaderAddrs = false
 				continue
 			}
-			if reMsgVersioned.MatchString(trimmed) || opMsgTypes[trimmed] {
+			if (reMsgVersioned.MatchString(trimmed) && isMsgStartLine(trimmed)) || opMsgTypes[trimmed] {
 				inHeaderAddrs = false
 				seenBody = true
+				if m := reMsgVersioned.FindStringSubmatch(trimmed); len(m) == 3 {
+					curMsgType = m[1]
+				} else {
+					curMsgType = trimmed
+				}
 				continue
 			}
-		} else if isTypeBFramingEnd(trimmed) {
-			continue
 		}
 
 		isCont := strings.HasPrefix(trimmed, "/")
@@ -68,6 +82,9 @@ func Redact(raw []byte) ([]byte, error) {
 			if len(parts) > 0 && isSectionTag(parts[0]) {
 				curSection = parts[0]
 				partyLineIdx = 0
+			} else if (curMsgType == "MVT" || curMsgType == "LDM") && strings.HasPrefix(trimmed, "SI ") {
+				lines[i] = "SI REDACTED"
+				continue
 			} else {
 				curSection = ""
 				partyLineIdx = 0
@@ -79,15 +96,15 @@ func Redact(raw []byte) ([]byte, error) {
 		line := rawLine
 		// Redact AWBs (hyphenated, space-separated, and unhyphenated outside party/OCI/HTS/RTD lines)
 		// while preserving original delimiter and valid Mod-7 check digit.
-		if curSection != "SHP" && curSection != "CNE" && curSection != "NFY" && curSection != "AGT" && curSection != "OCI" && curSection != "HTS" && curSection != "RTD" {
+		if curSection != "SHP" && curSection != "CNE" && curSection != "NFY" && curSection != "ANF" && curSection != "ALSO" && curSection != "AGT" && curSection != "OCI" && curSection != "HTS" && curSection != "RTD" {
 			line = redactAWBTokens(line)
 		}
 
 		switch curSection {
-		case "SHP", "CNE", "NFY", "AGT":
+		case "SHP", "CNE", "NFY", "ANF", "ALSO", "AGT":
 			line = redactPartyLine(line, curSection, partyLineIdx)
 		case "PPD", "COL":
-			line = reMonetaryPref.ReplaceAllString(line, "${1}0.00")
+			line = redactMonetaryLine(line)
 		case "OTH":
 			line = reOTHChargePref.ReplaceAllString(line, "${1}0.00")
 		case "RTD":
@@ -98,20 +115,17 @@ func Redact(raw []byte) ([]byte, error) {
 			line = redactHBSLine(line)
 		case "ISU":
 			line = redactISULine(line)
-		case "OSI", "SSR", "ACC", "CER":
+		case "OSI", "SSR", "ACC", "CER", "TXT", "ACK", "REF", "SRI", "ARD", "COR", "NOM", "COM", "SII":
 			line = redactFreeTextControlLine(line, curSection)
+		case "SI":
+			line = redactFreeTextControlLine(line, "SI")
 		case "OCI":
-			parts := strings.Split(line, "/")
-			// Mask the final identifier field (trader EORI/TIN/RA number) if present.
-			if len(parts) >= 5 && strings.TrimSpace(parts[4]) != "" {
-				parts[4] = "REDACTED" + deterministicDigits(parts[4], 6)
-				line = strings.Join(parts, "/")
-			}
+			line = redactOCILine(line, isCont)
 		default:
-			if !isCont {
-				if _, isFSU := FSUStatuses[curSection]; isFSU {
-					line = redactFSULine(line)
-				}
+			if _, isFSU := FSUStatuses[curSection]; isFSU {
+				line = redactFSULine(line, isCont)
+			} else if isCont && (curMsgType == "FSU" || curMsgType == "FSA") {
+				line = redactFSULine(line, true)
 			}
 		}
 
@@ -122,21 +136,113 @@ func Redact(raw []byte) ([]byte, error) {
 	return []byte(out), nil
 }
 
-func redactFSULine(line string) string {
+func redactMonetaryLine(line string) string {
+	locs := reMonetaryPref.FindAllStringSubmatchIndex(line, -1)
+	if len(locs) == 0 {
+		return line
+	}
+	var b strings.Builder
+	b.Grow(len(line))
+	cursor := 0
+	for _, loc := range locs {
+		s, e := loc[0], loc[1]
+		leadOK := s == 0 || line[s-1] == '/' || line[s-1] == ' ' || line[s-1] == '\t'
+		trailOK := e == len(line) || line[e] == '/' || line[e] == ' ' || line[e] == '\t'
+		b.WriteString(line[cursor:s])
+		if leadOK && trailOK {
+			tag := line[loc[2]:loc[3]]
+			b.WriteString(tag)
+			b.WriteString("0.00")
+		} else {
+			b.WriteString(line[s:e])
+		}
+		cursor = e
+	}
+	b.WriteString(line[cursor:])
+	return b.String()
+}
+
+func redactOCILine(line string, isCont bool) string {
 	parts := strings.Split(line, "/")
+	if isCont {
+		// Continuation lines start with "": /<ISO>/<InfoCode>/<CtrlCode>/<Value>[/<Extra>...]
+		if len(parts) >= 4 && strings.TrimSpace(parts[3]) != "" && len(parts) == 4 {
+			parts[3] = "REDACTED" + deterministicDigits(parts[3], 6)
+			return strings.Join(parts, "/")
+		}
+		for i := 4; i < len(parts); i++ {
+			if strings.TrimSpace(parts[i]) != "" {
+				parts[i] = "REDACTED" + deterministicDigits(parts[i], 6)
+			}
+		}
+		return strings.Join(parts, "/")
+	}
+	// OCI/<ISO>/<InfoCode>/<CtrlCode>/<Value>[/<Extra>...]
+	// 4-part omitted-party form: OCI/<ISO>/<CtrlCode>/<Value>
+	if len(parts) == 4 && strings.TrimSpace(parts[3]) != "" {
+		parts[3] = "REDACTED" + deterministicDigits(parts[3], 6)
+		return strings.Join(parts, "/")
+	}
+	// 5+ part form (including 6-part CT/TE/+49..., CT/EM/user@example, RA/00123-01/1225):
+	for i := 4; i < len(parts); i++ {
+		if strings.TrimSpace(parts[i]) != "" {
+			// Preserve short contact-type tags like TE/EM/FX in parts[4] when parts[5] carries the actual contact value.
+			if i == 4 && len(parts) >= 6 {
+				u := strings.ToUpper(strings.TrimSpace(parts[i]))
+				if u == "TE" || u == "EM" || u == "FX" || u == "TL" || u == "CP" || u == "WP" {
+					continue
+				}
+			}
+			parts[i] = "REDACTED" + deterministicDigits(parts[i], 6)
+		}
+	}
+	return strings.Join(parts, "/")
+}
+
+func redactFSULine(line string, isCont bool) string {
+	parts := strings.Split(line, "/")
+	if isCont {
+		for i := 1; i < len(parts); i++ {
+			f := strings.TrimSpace(parts[i])
+			if f == "" {
+				continue
+			}
+			if ValidateULD(f) || reFSUTimestampTok.MatchString(f) {
+				continue
+			}
+			if _, isDisc := FSUDiscrepancies[f]; isDisc {
+				continue
+			}
+			parts[i] = "REDACTED"
+		}
+		return strings.Join(parts, "/")
+	}
 	seenWt := false
+	seenStation := false
 	for i := 1; i < len(parts); i++ {
 		f := strings.TrimSpace(parts[i])
 		if f == "" {
 			continue
 		}
+		if reFSUTimestampTok.MatchString(f) {
+			continue
+		}
 		if !seenWt {
 			if reFSUPiecesWtTok.MatchString(f) {
 				seenWt = true
+				continue
 			}
-			continue
+			// On weightless lines (e.g. NFD/09DEC1120/LHR//JOHN SMITH), track 3-letter airport station
+			// and redact subsequent party/signatory text.
+			if !seenStation && i >= 2 && len(f) == 3 && isAlphaPrefix3(f) {
+				seenStation = true
+				continue
+			}
+			if !seenStation {
+				continue
+			}
 		}
-		// Preserve valid ULD IDs and 3-letter discrepancy codes after weight; mask party/signatory text.
+		// Preserve valid ULD IDs and discrepancy codes; mask party/signatory text.
 		if ValidateULD(f) {
 			continue
 		}
@@ -180,19 +286,37 @@ func redactAWBTokens(line string) string {
 		}
 		return prefix + sep + newSerial + string(chk)
 	})
-	line = reRedactedAWBBare.ReplaceAllStringFunc(line, func(match string) string {
-		m := reRedactedAWBBare.FindStringSubmatch(match)
-		if len(m) != 6 {
-			return match
+	// Scan bare 11-digit AWBs without consuming shared '/' or whitespace delimiters
+	// so adjacent AWBs (e.g. REF/17612345675/17676543213) are all redacted.
+	locs := reRedactedAWBBare.FindAllStringIndex(line, -1)
+	if len(locs) > 0 {
+		var b strings.Builder
+		b.Grow(len(line))
+		cursor := 0
+		for _, loc := range locs {
+			s, e := loc[0], loc[1]
+			leadOK := s == 0 || line[s-1] == '/' || line[s-1] == ' ' || line[s-1] == '\t'
+			trailOK := e == len(line) || line[e] == '/' || line[e] == ' ' || line[e] == '\t' || (line[e] >= 'A' && line[e] <= 'Z')
+			b.WriteString(line[cursor:s])
+			if leadOK && trailOK {
+				tok := line[s:e]
+				prefix, serial := tok[:3], tok[3:10]
+				newSerial := deterministicDigits(prefix+serial, 7)
+				if chk, err := ComputeAWBCheckDigit(newSerial); err == nil {
+					b.WriteString(prefix)
+					b.WriteString(newSerial)
+					b.WriteByte(chk)
+				} else {
+					b.WriteString(tok)
+				}
+			} else {
+				b.WriteString(line[s:e])
+			}
+			cursor = e
 		}
-		lead, prefix, serial, trail := m[1], m[2], m[3], m[5]
-		newSerial := deterministicDigits(prefix+serial, 7)
-		chk, err := ComputeAWBCheckDigit(newSerial)
-		if err != nil {
-			return match
-		}
-		return lead + prefix + newSerial + string(chk) + trail
-	})
+		b.WriteString(line[cursor:])
+		line = b.String()
+	}
 	return line
 }
 
@@ -247,8 +371,38 @@ func redactPartyLine(line, section string, contIdx int) string {
 		}
 		return strings.Join(parts, "/")
 	}
-	if reAccountSegment.MatchString(t) {
+	// Only treat a standalone alphanumeric segment as an account line when it contains at least one digit
+	// (so single-word company names like /SIEMENS do not shift partyLineIdx).
+	if reAccountSegment.MatchString(t) && strings.ContainsAny(t[1:], "0123456789") {
 		return "/ACCT" + deterministicDigits(t, 6)
+	}
+	// Preserve //POSTAL/TE/... structure on non-US contact/postal lines.
+	if strings.HasPrefix(t, "//") {
+		parts := strings.Split(t[2:], "/")
+		if len(parts) >= 1 && parts[0] != "" {
+			parts[0] = "00000"
+		}
+		for i := 1; i < len(parts); i++ {
+			u := strings.ToUpper(strings.TrimSpace(parts[i]))
+			if u == "TE" || u == "FX" || u == "TL" || u == "EM" {
+				if i+1 < len(parts) && parts[i+1] != "" {
+					parts[i+1] = "0000000000"
+					i++
+				}
+				continue
+			}
+			if parts[i] != "" && !isAlphaPrefix2(u) {
+				parts[i] = "REDACTED"
+			}
+		}
+		return "//" + strings.Join(parts, "/")
+	}
+	// Preserve /CITY/CC structure regardless of shifted contIdx (e.g. when an account line preceded name).
+	if contIdx >= 3 {
+		parts := strings.Split(t[1:], "/")
+		if len(parts) == 2 && len(strings.TrimSpace(parts[1])) == 2 && isAlphaPrefix2(strings.ToUpper(strings.TrimSpace(parts[1]))) {
+			return "/REDACTED CITY/" + strings.TrimSpace(parts[1])
+		}
 	}
 	switch contIdx {
 	case 1:
@@ -256,7 +410,6 @@ func redactPartyLine(line, section string, contIdx int) string {
 	case 2:
 		return "/100 REDACTED WAY"
 	case 3:
-		// Preserve city/country-ish slash layout when present.
 		parts := strings.Split(t[1:], "/")
 		if len(parts) >= 2 && len(parts[len(parts)-1]) == 2 {
 			return "/REDACTED CITY/" + parts[len(parts)-1]
@@ -271,16 +424,21 @@ func redactPartyLine(line, section string, contIdx int) string {
 	}
 }
 
+func isAlphaPrefix2(s string) bool {
+	return len(s) == 2 && s[0] >= 'A' && s[0] <= 'Z' && s[1] >= 'A' && s[1] <= 'Z'
+}
+
 func redactRTDLine(line string) string {
 	parts := strings.Split(line, "/")
 	for i, p := range parts {
-		if isRTDDescriptorTag(strings.TrimSpace(p)) {
+		trimP := strings.TrimSpace(p)
+		if isRTDDescriptorTag(trimP) {
 			// Stop before /NG/, /NC/, /ND/, /NH/, etc. so goods tokens like /NG/MODEL/R200 stay intact.
 			break
 		}
-		if strings.HasPrefix(p, "R") && len(p) > 1 && isDecimalString(p[1:]) {
+		if strings.HasPrefix(trimP, "R") && len(trimP) > 1 && isDecimalString(trimP[1:]) {
 			parts[i] = "R0.00"
-		} else if strings.HasPrefix(p, "T") && len(p) > 1 && isDecimalString(p[1:]) && !strings.Contains(p, "K") && !strings.Contains(p, "L") {
+		} else if strings.HasPrefix(trimP, "T") && len(trimP) > 1 && isDecimalString(trimP[1:]) && !strings.Contains(trimP, "K") && !strings.Contains(trimP, "L") {
 			parts[i] = "T0.00"
 		}
 	}

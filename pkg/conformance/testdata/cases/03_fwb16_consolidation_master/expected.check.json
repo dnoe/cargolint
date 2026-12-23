@@ -10,6 +10,16 @@
   "charge_reconciled": true,
   "diagnostics": [
     {
+      "code": "WARN_ICS2_MISSING_SHP",
+      "message": "no SHP shipper segment found (required for EU ICS2 and US CBP ACAS)",
+      "severity": "warning"
+    },
+    {
+      "code": "WARN_ICS2_MISSING_CNE",
+      "message": "no CNE consignee segment found (required for EU ICS2 and US CBP ACAS)",
+      "severity": "warning"
+    },
+    {
       "code": "WARN_ICS2_CONSOLIDATION_REQUIRES_FHL",
       "hint": "Transmit child FHL/4 or FHL/5 house manifests carrying plain-language goods descriptions and HTS codes.",
       "message": "consolidated Master FWB (\"CONSOLIDATION\") requires associated FHL house manifests with item-level goods descriptions and 6-digit HS codes for EU ICS2",
