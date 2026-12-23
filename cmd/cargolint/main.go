@@ -288,6 +288,10 @@ func cmdAWB(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	if fs.NArg() == 0 {
+		fmt.Fprintln(stderr, "usage: cargolint awb [--json] <176-12345675 | 1234567> [...]")
+		return 2
+	}
+	if fs.NArg() > 1 {
 		fmt.Fprintln(stderr, "usage: cargolint awb [--json] <176-12345675 | 1234567>")
 		return 2
 	}
@@ -455,14 +459,20 @@ func cmdConvertAPI(args []string, stdin io.Reader, stdout, stderr io.Writer, cli
 		return 2
 	}
 	u := apiEndpoint(*endpoint) + "/v1/convert?to=" + url.QueryEscape(strings.ToLower(strings.TrimSpace(*toFmt)))
-	ct := "text/plain; charset=utf-8"
-	trim := bytes.TrimSpace(raw)
-	if bytes.HasPrefix(trim, []byte("<")) {
-		ct = "application/xml"
-	} else if bytes.HasPrefix(trim, []byte("{")) {
-		ct = "application/json"
-	}
+	ct := sniffConvertContentType(raw)
 	return callCargoHookAPI(client, u, apiKey, ct, *spendCap, raw, stdout, stderr)
+}
+
+func sniffConvertContentType(raw []byte) string {
+	trim := bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF})
+	trim = bytes.TrimSpace(trim)
+	if bytes.HasPrefix(trim, []byte("<")) {
+		return "application/xml"
+	}
+	if bytes.HasPrefix(trim, []byte("{")) {
+		return "application/json"
+	}
+	return "text/plain; charset=utf-8"
 }
 
 func cmdGenerateAPI(args []string, stdin io.Reader, stdout, stderr io.Writer, client *http.Client) int {
@@ -564,6 +574,26 @@ func normRPCID(raw json.RawMessage) json.RawMessage {
 	return trimmed
 }
 
+func isValidRPCID(raw json.RawMessage) bool {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 {
+		return false
+	}
+	if bytes.Equal(trimmed, []byte("null")) {
+		return true
+	}
+	switch trimmed[0] {
+	case '"':
+		var s string
+		return json.Unmarshal(trimmed, &s) == nil
+	case '-', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
+		var n json.Number
+		return json.Unmarshal(trimmed, &n) == nil
+	default:
+		return false
+	}
+}
+
 func evalMCPItem(rawObj json.RawMessage, client *http.Client) (*rpcResponse, bool) {
 	trimmed := bytes.TrimSpace(rawObj)
 	if len(trimmed) == 0 || trimmed[0] != '{' {
@@ -583,17 +613,28 @@ func evalMCPItem(rawObj json.RawMessage, client *http.Client) (*rpcResponse, boo
 		}
 		return &resp, true
 	}
-	_, hasID := fields["id"]
-	var req rpcRequest
-	if err := json.Unmarshal(trimmed, &req); err != nil || req.JSONRPC != "2.0" || strings.TrimSpace(req.Method) == "" {
+	idRaw, hasID := fields["id"]
+	if hasID && !isValidRPCID(idRaw) {
 		resp := rpcResponse{
 			JSONRPC: "2.0",
-			ID:      normRPCID(fields["id"]),
+			ID:      json.RawMessage("null"),
+			Error:   &rpcError{Code: -32600, Message: "invalid request id"},
+		}
+		return &resp, true
+	}
+	var req rpcRequest
+	if err := json.Unmarshal(trimmed, &req); err != nil || req.JSONRPC != "2.0" || strings.TrimSpace(req.Method) == "" {
+		if !hasID && strings.TrimSpace(req.Method) != "" {
+			return nil, false
+		}
+		resp := rpcResponse{
+			JSONRPC: "2.0",
+			ID:      normRPCID(idRaw),
 			Error:   &rpcError{Code: -32600, Message: "invalid request"},
 		}
 		return &resp, true
 	}
-	if !hasID || req.Method == "notifications/initialized" || strings.HasPrefix(req.Method, "notifications/") {
+	if !hasID {
 		return nil, false
 	}
 	resp := handleMCPRequest(req, client)
@@ -605,12 +646,46 @@ func cmdMCP(stdin io.Reader, stdout io.Writer, stderr io.Writer, client *http.Cl
 	if client == nil {
 		client = &http.Client{Timeout: defaultHTTPClient}
 	}
-	scanner := bufio.NewScanner(stdin)
-	scanner.Buffer(make([]byte, 64*1024), 16*1024*1024)
+	reader := bufio.NewReaderSize(stdin, 64*1024)
 	enc := json.NewEncoder(stdout)
+	const maxMCPLineBytes = 20 * 1024 * 1024
 
-	for scanner.Scan() {
-		line := bytes.TrimSpace(scanner.Bytes())
+	for {
+		var line []byte
+		tooLong := false
+		for {
+			part, isPrefix, err := reader.ReadLine()
+			if err != nil {
+				if errors.Is(err, io.EOF) {
+					if len(line) == 0 && !tooLong {
+						return 0
+					}
+					break
+				}
+				fmt.Fprintf(stderr, "mcp stdin error: %v\n", err)
+				return 2
+			}
+			if !tooLong {
+				if len(line)+len(part) > maxMCPLineBytes {
+					tooLong = true
+					line = nil
+				} else {
+					line = append(line, part...)
+				}
+			}
+			if !isPrefix {
+				break
+			}
+		}
+		if tooLong {
+			_ = enc.Encode(rpcResponse{
+				JSONRPC: "2.0",
+				ID:      json.RawMessage("null"),
+				Error:   &rpcError{Code: -32600, Message: "request exceeds maximum line size"},
+			})
+			continue
+		}
+		line = bytes.TrimSpace(line)
 		if len(line) == 0 {
 			continue
 		}
@@ -656,11 +731,6 @@ func cmdMCP(stdin io.Reader, stdout io.Writer, stderr io.Writer, client *http.Cl
 			_ = enc.Encode(*resp)
 		}
 	}
-	if err := scanner.Err(); err != nil && !errors.Is(err, io.EOF) {
-		fmt.Fprintf(stderr, "mcp stdin error: %v\n", err)
-		return 2
-	}
-	return 0
 }
 
 func handleMCPRequest(req rpcRequest, client *http.Client) rpcResponse {
@@ -771,11 +841,17 @@ func handleMCPRequest(req rpcRequest, client *http.Client) rpcResponse {
 			},
 		}
 	case "tools/call":
+		trimmedParams := bytes.TrimSpace(req.Params)
+		if len(trimmedParams) == 0 || bytes.Equal(trimmedParams, []byte("null")) || trimmedParams[0] != '{' {
+			return rpcResponse{JSONRPC: "2.0", ID: req.ID, Error: &rpcError{Code: -32602, Message: "invalid params"}}
+		}
 		var p struct {
 			Name      string         `json:"name"`
 			Arguments map[string]any `json:"arguments"`
 		}
-		if err := json.Unmarshal(req.Params, &p); err != nil {
+		dec := json.NewDecoder(bytes.NewReader(trimmedParams))
+		dec.UseNumber()
+		if err := dec.Decode(&p); err != nil || strings.TrimSpace(p.Name) == "" {
 			return rpcResponse{JSONRPC: "2.0", ID: req.ID, Error: &rpcError{Code: -32602, Message: "invalid params"}}
 		}
 		return rpcResponse{JSONRPC: "2.0", ID: req.ID, Result: executeMCPTool(p.Name, p.Arguments, client)}
@@ -808,14 +884,49 @@ func executeMCPTool(name string, args map[string]any, client *http.Client) map[s
 	}
 	switch name {
 	case "cargolint_check":
-		rep, err := cimp.Check([]byte(str("payload")))
+		raw := []byte(str("payload"))
+		msgs, err := cimp.SplitMessagesBounded(raw, cimp.MaxBatchMessages)
 		if err != nil {
 			return mcpTextResult("error: "+err.Error(), true)
 		}
-		b, _ := json.MarshalIndent(rep, "", "  ")
-		return mcpTextResult(string(b), !rep.OK)
+		if len(msgs) <= 1 {
+			target := raw
+			if len(msgs) == 1 {
+				target = msgs[0]
+			}
+			rep, err := cimp.Check(target)
+			if err != nil {
+				return mcpTextResult("error: "+err.Error(), true)
+			}
+			b, _ := json.MarshalIndent(rep, "", "  ")
+			return mcpTextResult(string(b), !rep.OK)
+		}
+		type checkItem struct {
+			Index  int               `json:"index"`
+			Report *cimp.CheckReport `json:"report,omitempty"`
+			Error  string            `json:"error,omitempty"`
+		}
+		results := make([]checkItem, 0, len(msgs))
+		allOK := true
+		for idx, m := range msgs {
+			rep, err := cimp.Check(m)
+			if err != nil {
+				allOK = false
+				results = append(results, checkItem{Index: idx + 1, Error: err.Error()})
+				continue
+			}
+			if !rep.OK {
+				allOK = false
+			}
+			results = append(results, checkItem{Index: idx + 1, Report: rep})
+		}
+		b, _ := json.MarshalIndent(map[string]any{"ok": allOK, "results": results}, "", "  ")
+		return mcpTextResult(string(b), !allOK)
 	case "cargolint_explain":
 		entries := cimp.Explain(str("code"))
+		if entries == nil {
+			entries = []cimp.ExplainEntry{}
+		}
 		b, _ := json.MarshalIndent(entries, "", "  ")
 		return mcpTextResult(string(b), len(entries) == 0)
 	case "cargolint_validate_awb":
@@ -851,14 +962,9 @@ func executeMCPTool(name string, args map[string]any, client *http.Client) map[s
 				to = "xml"
 			}
 			u := apiEndpoint("") + "/v1/convert?to=" + url.QueryEscape(to)
-			payload := str("payload")
-			ct := "text/plain; charset=utf-8"
-			if strings.HasPrefix(strings.TrimSpace(payload), "<") {
-				ct = "application/xml"
-			} else if strings.HasPrefix(strings.TrimSpace(payload), "{") {
-				ct = "application/json"
-			}
-			code = callCargoHookAPI(client, u, apiKey, ct, "", []byte(payload), &outBuf, &errBuf)
+			payload := []byte(str("payload"))
+			ct := sniffConvertContentType(payload)
+			code = callCargoHookAPI(client, u, apiKey, ct, "", payload, &outBuf, &errBuf)
 		case "cargohook_generate":
 			u := apiEndpoint("") + "/v1/generate"
 			code = callCargoHookAPI(client, u, apiKey, "application/json", "", []byte(str("json_payload")), &outBuf, &errBuf)

@@ -38,8 +38,11 @@ func doWithRetry(ctx context.Context, client *http.Client, method, url string, h
 		if err != nil {
 			return 0, nil, nil, err
 		}
-		respBody := readBodyLimited(resp.Body)
+		respBody, readErr := readBodyLimited(resp.Body)
 		_ = resp.Body.Close()
+		if readErr != nil {
+			return 0, nil, nil, readErr
+		}
 
 		if resp.StatusCode != http.StatusTooManyRequests || attempt == maxAttempts-1 {
 			return resp.StatusCode, resp.Header, respBody, nil

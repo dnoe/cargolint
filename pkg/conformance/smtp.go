@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/smtp"
 	"os"
@@ -36,7 +37,79 @@ type SMTPConfig struct {
 	MailFrom           string
 	MaxMessageBytes    int
 	WebhookSecret      string
+	InsecureSkipVerify bool
 	WebhookWaiter      func(ctx context.Context, expectedCount int) ([]ReceivedWebhook, error)
+}
+
+func smtpServerHost(addr string) string {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return addr
+	}
+	return host
+}
+
+func dialSMTPClient(ctx context.Context, cfg *SMTPConfig) (*smtp.Client, net.Conn, error) {
+	dialer := &net.Dialer{Timeout: 15 * time.Second}
+	conn, err := dialer.DialContext(ctx, "tcp", cfg.Addr)
+	if err != nil {
+		return nil, nil, fmt.Errorf("smtp dial %s: %w", cfg.Addr, err)
+	}
+	deadline := time.Now().Add(15 * time.Second)
+	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
+		deadline = d
+	}
+	_ = conn.SetDeadline(deadline)
+
+	host := smtpServerHost(cfg.Addr)
+	c, err := smtp.NewClient(conn, host)
+	if err != nil {
+		_ = conn.Close()
+		return nil, nil, fmt.Errorf("smtp client %s: %w", cfg.Addr, err)
+	}
+	if err := c.Hello("mta.partner.example"); err != nil {
+		_ = c.Close()
+		return nil, nil, fmt.Errorf("EHLO failed: %w", err)
+	}
+	if ok, _ := c.Extension("STARTTLS"); ok {
+		tlsCfg := &tls.Config{
+			ServerName:         host,
+			InsecureSkipVerify: cfg.InsecureSkipVerify,
+		}
+		if err := c.StartTLS(tlsCfg); err != nil {
+			_ = c.Close()
+			return nil, nil, fmt.Errorf("STARTTLS failed: %w", err)
+		}
+	}
+	return c, conn, nil
+}
+
+func sendSMTPMail(ctx context.Context, cfg *SMTPConfig, from string, rcpts []string, msg []byte) error {
+	c, _, err := dialSMTPClient(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	if err := c.Mail(from); err != nil {
+		return fmt.Errorf("MAIL FROM failed: %w", err)
+	}
+	for _, rcpt := range rcpts {
+		if err := c.Rcpt(rcpt); err != nil {
+			return fmt.Errorf("RCPT TO <%s> failed: %w", rcpt, err)
+		}
+	}
+	w, err := c.Data()
+	if err != nil {
+		return fmt.Errorf("DATA failed: %w", err)
+	}
+	if _, err := w.Write(msg); err != nil {
+		_ = w.Close()
+		return fmt.Errorf("DATA write failed: %w", err)
+	}
+	if err := w.Close(); err != nil {
+		return fmt.Errorf("DATA close failed: %w", err)
+	}
+	return c.Quit()
 }
 
 func runSMTPChecks(ctx context.Context, corpus *Corpus, cfg *SMTPConfig, record func(CheckResult)) {
@@ -50,18 +123,11 @@ func runSMTPChecks(ctx context.Context, corpus *Corpus, cfg *SMTPConfig, record 
 
 	// 1. Protocol state machine checks: RCPT before MAIL (503), oversized ESMTP SIZE= (552), unknown route (550).
 	record(timedCheck("smtp_state_machine_and_size", "smtp", func() error {
-		c, err := smtp.Dial(cfg.Addr)
+		c, _, err := dialSMTPClient(ctx, cfg)
 		if err != nil {
-			return fmt.Errorf("smtp dial %s: %w", cfg.Addr, err)
+			return err
 		}
 		defer c.Close()
-		if err := c.Hello("mta.partner.example"); err != nil {
-			return fmt.Errorf("EHLO failed: %w", err)
-		}
-		// Skip StartTLS if server doesn't advertise it, otherwise ignore cert if self-signed in test.
-		if ok, _ := c.Extension("STARTTLS"); ok {
-			_ = c.StartTLS(&tls.Config{InsecureSkipVerify: true})
-		}
 		if id, err := c.Text.Cmd("RCPT TO:<%s>", cfg.PrimaryRecipient); err == nil {
 			c.Text.StartResponse(id)
 			_, _, rerr := c.Text.ReadResponse(503)
@@ -125,7 +191,7 @@ func runSMTPChecks(ctx context.Context, corpus *Corpus, cfg *SMTPConfig, record 
 			b64,
 			"--CONFORM42--",
 		}, "\r\n")
-		if err := smtp.SendMail(cfg.Addr, nil, mailFrom, []string{cfg.PrimaryRecipient}, []byte(msg)); err != nil {
+		if err := sendSMTPMail(ctx, cfg, mailFrom, []string{cfg.PrimaryRecipient}, []byte(msg)); err != nil {
 			return fmt.Errorf("SendMail failed: %w", err)
 		}
 		deliveredTotal++
@@ -165,7 +231,7 @@ func runSMTPChecks(ctx context.Context, corpus *Corpus, cfg *SMTPConfig, record 
 				"",
 				string(xmlInput),
 			}, "\r\n")
-			if err := smtp.SendMail(cfg.Addr, nil, mailFrom, []string{cfg.PrimaryRecipient, cfg.SecondaryRecipient}, []byte(msg)); err != nil {
+			if err := sendSMTPMail(ctx, cfg, mailFrom, []string{cfg.PrimaryRecipient, cfg.SecondaryRecipient}, []byte(msg)); err != nil {
 				return fmt.Errorf("multi-recipient SendMail failed: %w", err)
 			}
 			deliveredTotal += 2
@@ -263,9 +329,17 @@ func checkLine69(raw []byte) error {
 	return nil
 }
 
-func readBodyLimited(r io.Reader) []byte {
-	b, _ := io.ReadAll(io.LimitReader(r, 8<<20))
-	return b
+const maxConformanceBodyBytes = 8 << 20
+
+func readBodyLimited(r io.Reader) ([]byte, error) {
+	b, err := io.ReadAll(io.LimitReader(r, maxConformanceBodyBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(b) > maxConformanceBodyBytes {
+		return nil, fmt.Errorf("response body exceeds %d bytes", maxConformanceBodyBytes)
+	}
+	return b, nil
 }
 
 func parsePositiveIntHeader(h http.Header, name string) (int64, bool) {
@@ -274,7 +348,7 @@ func parsePositiveIntHeader(h http.Header, name string) (int64, bool) {
 		return 0, false
 	}
 	n, err := strconv.ParseInt(v, 10, 64)
-	if err != nil {
+	if err != nil || n <= 0 {
 		return 0, false
 	}
 	return n, true

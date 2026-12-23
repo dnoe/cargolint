@@ -1,7 +1,7 @@
 FROM --platform=$BUILDPLATFORM golang:1.25-alpine AS builder
 ARG TARGETOS=linux
 ARG TARGETARCH
-ARG VERSION=0.1.9
+ARG VERSION=dev
 ARG COMMIT=dev
 WORKDIR /src
 COPY . .

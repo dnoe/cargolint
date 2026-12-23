@@ -5,11 +5,18 @@ import (
 	"embed"
 	"encoding/json"
 	"fmt"
+	"io"
 	"io/fs"
 	"math/big"
 	"path"
 	"sort"
+	"strconv"
 	"strings"
+)
+
+const (
+	maxJSONNumberLen = 256
+	maxJSONNumberExp = 1000
 )
 
 // CorpusFS embeds all golden inputs and expected outputs for offline, live public,
@@ -223,7 +230,29 @@ func decodeJSONExact(raw []byte) (any, error) {
 	if err := dec.Decode(&v); err != nil {
 		return nil, err
 	}
+	var trailing any
+	if err := dec.Decode(&trailing); err != io.EOF {
+		if err == nil {
+			return nil, fmt.Errorf("trailing data after JSON value")
+		}
+		return nil, fmt.Errorf("trailing data after JSON value: %w", err)
+	}
 	return v, nil
+}
+
+func parseBoundedRat(n json.Number) (*big.Rat, bool) {
+	s := n.String()
+	if len(s) == 0 || len(s) > maxJSONNumberLen {
+		return nil, false
+	}
+	if idx := strings.IndexAny(s, "eE"); idx >= 0 {
+		expStr := s[idx+1:]
+		exp, err := strconv.Atoi(expStr)
+		if err != nil || exp > maxJSONNumberExp || exp < -maxJSONNumberExp {
+			return nil, false
+		}
+	}
+	return new(big.Rat).SetString(s)
 }
 
 func compareJSONValue(p string, exp, act any) error {
@@ -276,8 +305,11 @@ func compareJSONValue(p string, exp, act any) error {
 		if !ok {
 			return fmt.Errorf("%s: want json.Number (%s), got %T (%v)", p, ev.String(), act, act)
 		}
-		er, okE := new(big.Rat).SetString(ev.String())
-		ar, okA := new(big.Rat).SetString(av.String())
+		if len(ev.String()) > maxJSONNumberLen || len(av.String()) > maxJSONNumberLen {
+			return fmt.Errorf("%s: JSON number exceeds max length (%d)", p, maxJSONNumberLen)
+		}
+		er, okE := parseBoundedRat(ev)
+		ar, okA := parseBoundedRat(av)
 		if !okE || !okA {
 			if ev.String() != av.String() {
 				return fmt.Errorf("%s: want %s, got %s", p, ev.String(), av.String())

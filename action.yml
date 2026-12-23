@@ -208,7 +208,7 @@ runs:
 
         for path in files:
             checked += 1
-            proc = subprocess.run(base_cmd + [path], capture_output=True, text=True)
+            proc = subprocess.run(base_cmd + ["--", path], capture_output=True, text=True)
             data = None
             if proc.stdout.strip():
                 try:
@@ -216,8 +216,20 @@ runs:
                 except json.JSONDecodeError:
                     data = None
 
-            diags = data.get("diagnostics") or [] if isinstance(data, dict) else []
+            diags = []
             top_error = data.get("error") if isinstance(data, dict) else None
+            if isinstance(data, dict):
+                if isinstance(data.get("results"), list):
+                    for item in data["results"]:
+                        if not isinstance(item, dict):
+                            continue
+                        if item.get("error"):
+                            diags.append({"severity": "error", "code": "ERROR", "message": str(item["error"])})
+                        rep = item.get("report")
+                        if isinstance(rep, dict) and isinstance(rep.get("diagnostics"), list):
+                            diags.extend(rep["diagnostics"])
+                elif isinstance(data.get("diagnostics"), list):
+                    diags.extend(data["diagnostics"])
             ok = (proc.returncode == 0) and (bool(data.get("ok", True)) if isinstance(data, dict) else True)
 
             err_count = 0
