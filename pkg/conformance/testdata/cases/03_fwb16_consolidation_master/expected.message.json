@@ -64,6 +64,16 @@
   "ics2_audit": {
     "diagnostics": [
       {
+        "code": "WARN_ICS2_MISSING_SHP",
+        "message": "no SHP shipper segment found (required for EU ICS2 and US CBP ACAS)",
+        "severity": "warning"
+      },
+      {
+        "code": "WARN_ICS2_MISSING_CNE",
+        "message": "no CNE consignee segment found (required for EU ICS2 and US CBP ACAS)",
+        "severity": "warning"
+      },
+      {
         "code": "WARN_ICS2_CONSOLIDATION_REQUIRES_FHL",
         "hint": "Transmit child FHL/4 or FHL/5 house manifests carrying plain-language goods descriptions and HTS codes.",
         "message": "consolidated Master FWB (\"CONSOLIDATION\") requires associated FHL house manifests with item-level goods descriptions and 6-digit HS codes for EU ICS2",
@@ -74,7 +84,7 @@
     "has_oci": true,
     "ready": false
   },
-  "idempotency_hash": "71258503660993fbdb2741820b99687ad062fae50a88b3775439b83245f4b397",
+  "idempotency_hash": "dfb21394d6a95cf9756dd6d1e3d093522093ce80e5e6fa13ce26a96378c28ee7",
   "message_type": "FWB",
   "schema": "cargohook.message/v1",
   "version": "16"

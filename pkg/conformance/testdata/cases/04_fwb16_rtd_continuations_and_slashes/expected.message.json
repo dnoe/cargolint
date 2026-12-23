@@ -82,11 +82,23 @@
     ]
   },
   "ics2_audit": {
+    "diagnostics": [
+      {
+        "code": "WARN_ICS2_MISSING_SHP",
+        "message": "no SHP shipper segment found (required for EU ICS2 and US CBP ACAS)",
+        "severity": "warning"
+      },
+      {
+        "code": "WARN_ICS2_MISSING_CNE",
+        "message": "no CNE consignee segment found (required for EU ICS2 and US CBP ACAS)",
+        "severity": "warning"
+      }
+    ],
     "has_hs6": true,
     "has_oci": true,
-    "ready": true
+    "ready": false
   },
-  "idempotency_hash": "fb899f1a8661a4d911a36a26d4d5c1b289e019c021fd69b83b2101e0a986c08d",
+  "idempotency_hash": "d6be77fb0819577163ba777140f1a472c886d8549edf70177022a2a9a813f342",
   "message_type": "FWB",
   "schema": "cargohook.message/v1",
   "version": "16"

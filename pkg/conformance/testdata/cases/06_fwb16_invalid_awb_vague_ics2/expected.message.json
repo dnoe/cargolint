@@ -71,6 +71,16 @@
         "severity": "error"
       },
       {
+        "code": "WARN_ICS2_MISSING_SHP",
+        "message": "no SHP shipper segment found (required for EU ICS2 and US CBP ACAS)",
+        "severity": "warning"
+      },
+      {
+        "code": "WARN_ICS2_MISSING_CNE",
+        "message": "no CNE consignee segment found (required for EU ICS2 and US CBP ACAS)",
+        "severity": "warning"
+      },
+      {
         "code": "WARN_ICS2_MISSING_OCI",
         "message": "no OCI customs/security control segment found (EORI, RA, KC, or SPX recommended for EU ICS2)",
         "severity": "warning"
@@ -91,7 +101,7 @@
     "has_oci": false,
     "ready": false
   },
-  "idempotency_hash": "8f9ccd18c0b6c24034090103663112beeefaa817e6f6a79e140cefc8a5688354",
+  "idempotency_hash": "29e61c1d0e19fa43a2cbd4b317a89678873b0ee3d261c7fdde389d32d18d0dcc",
   "message_type": "FWB",
   "schema": "cargohook.message/v1",
   "version": "16"
