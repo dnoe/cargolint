@@ -17,12 +17,13 @@ var (
 const MaxBatchMessages = 250
 
 var (
-	reMsgVersioned = regexp.MustCompile(`^([A-Z]{3})/([0-9]{1,2})$`)
-	reTypeBPrio    = regexp.MustCompile(`^(QK|QU|QD|QN|QS|QP)(?:\s+[A-Z0-9]{7,8})+$`)
-	reTypeBAddrRow = regexp.MustCompile(`^[A-Z0-9]{7,8}(?:\s+[A-Z0-9]{7,8})*$`)
-	reTypeBOrigin  = regexp.MustCompile(`^\.[A-Z0-9-]{7,10}(?:/[A-Z0-9-]{1,12})?(?:\s+[A-Z0-9/-]{2,20})*$`)
-	reAWBExtract   = regexp.MustCompile(`(?:^|[\s/])([0-9]{3})[- ]?([0-9]{7})([0-9])(?:$|[A-Z/\s])`)
-	opMsgTypes     = map[string]bool{"MVT": true, "LDM": true, "UCM": true, "CPM": true, "LIR": true}
+	reMsgVersioned   = regexp.MustCompile(`^([A-Z]{3})/([0-9]{1,2})$`)
+	reTypeBPrio      = regexp.MustCompile(`^(QK|QU|QD|QN|QS|QP)(?:\s+[A-Z0-9]{7,8})+$`)
+	reTypeBAddrRow   = regexp.MustCompile(`^[A-Z0-9]{7,8}(?:\s+[A-Z0-9]{7,8})*$`)
+	reTypeBOrigin    = regexp.MustCompile(`^\.[A-Z0-9-]{7,10}(?:/[A-Z0-9-]{1,12})?(?:\s+[A-Z0-9/-]{2,20})*$`)
+	reAWBExtract     = regexp.MustCompile(`(?:^|[\s/])([0-9]{3})[- ]?([0-9]{7})([0-9])(?:$|[A-Z/\s])`)
+	reOpFlightHeader = regexp.MustCompile(`^[A-Z0-9]{2,3}[0-9]{1,4}/[0-9]{1,2}(?:\.[A-Z0-9-]+)*(?:\.[A-Z]{3})?\b`)
+	opMsgTypes       = map[string]bool{"MVT": true, "LDM": true, "UCM": true, "CPM": true, "LIR": true}
 )
 
 func isTypeBFramingStart(ln string) bool {
@@ -120,6 +121,7 @@ func splitMessagesLineFramed(b []byte, maxMessages int) ([][]byte, bool) {
 	var cur []string
 	hasBody := false
 	inAckEcho := false
+	curMsgType := ""
 
 	flush := func() bool {
 		for len(cur) > 0 && strings.TrimSpace(cur[0]) == "" {
@@ -133,6 +135,7 @@ func splitMessagesLineFramed(b []byte, maxMessages int) ([][]byte, bool) {
 				cur = nil
 				hasBody = false
 				inAckEcho = false
+				curMsgType = ""
 				return false
 			}
 			msgs = append(msgs, []byte(strings.Join(cur, "\n")))
@@ -140,6 +143,7 @@ func splitMessagesLineFramed(b []byte, maxMessages int) ([][]byte, bool) {
 		cur = nil
 		hasBody = false
 		inAckEcho = false
+		curMsgType = ""
 		return true
 	}
 
@@ -189,19 +193,31 @@ func splitMessagesLineFramed(b []byte, maxMessages int) ([][]byte, bool) {
 			}
 			continue
 		}
-		if hasBody && (reTypeBPrio.MatchString(ln) || (!inAckEcho && isMsgStartLine(ln))) {
-			if !flush() {
-				return msgs, true
+		if hasBody && !inAckEcho {
+			shouldSplit := reTypeBPrio.MatchString(ln)
+			if !shouldSplit && isMsgStartLine(ln) {
+				if curMsgType == "FFM" && opMsgTypes[ln] {
+					shouldSplit = reOpFlightHeader.MatchString(nextNonBlankLine(b, pos))
+				} else {
+					shouldSplit = true
+				}
+			}
+			if shouldSplit {
+				if !flush() {
+					return msgs, true
+				}
 			}
 		}
 		if !hasBody {
 			if m := reMsgVersioned.FindStringSubmatch(ln); len(m) == 3 {
 				hasBody = true
+				curMsgType = m[1]
 				if m[1] == "FNA" || m[1] == "FMA" {
 					inAckEcho = true
 				}
 			} else if opMsgTypes[ln] {
 				hasBody = true
+				curMsgType = ln
 			}
 		}
 		cur = append(cur, rawLine)
@@ -212,6 +228,29 @@ func splitMessagesLineFramed(b []byte, maxMessages int) ([][]byte, bool) {
 		}
 	}
 	return msgs, false
+}
+
+func nextNonBlankLine(b []byte, pos int) string {
+	for pos < len(b) {
+		end := pos
+		for end < len(b) && b[end] != '\n' && b[end] != '\r' {
+			end++
+		}
+		trimmed := strings.TrimSpace(cleanControlLine(b[pos:end]))
+		if end < len(b) {
+			if b[end] == '\r' && end+1 < len(b) && b[end+1] == '\n' {
+				pos = end + 2
+			} else {
+				pos = end + 1
+			}
+		} else {
+			pos = end
+		}
+		if trimmed != "" {
+			return trimmed
+		}
+	}
+	return ""
 }
 
 func cleanControlLine(line []byte) string {

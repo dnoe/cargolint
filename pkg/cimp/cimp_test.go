@@ -860,20 +860,20 @@ func TestSplitMessagesDoesNotSplitFNAAckEcho(t *testing.T) {
 		t.Fatalf("expected FMA envelope, got env=%+v err=%v", fmaEnv, err)
 	}
 
-	// Real subsequent message separated by Type B priority header splits properly into 2 messages.
+	// Unframed Type B priority header echoed inside FNA/1 must stay inside the FNA chunk
+	// so a rejected FWB/16 is never emitted as a live shipment; ZCZC/NNNN framing closes the echo.
 	multiTypeB := fnaWithFWBEcho + "\n" + strings.Join([]string{
 		"QK DXBFMEKX",
 		".FRAFXLH 091235",
 		"FWB/16",
 		"176-12345675DXBLHR/T2K20.00",
 	}, "\n")
-	if got := SplitMessages([]byte(multiTypeB)); len(got) != 2 {
-		t.Fatalf("expected 2 chunks across FNA + Type B FWB, got %d", len(got))
+	if got := SplitMessages([]byte(multiTypeB)); len(got) != 1 {
+		t.Fatalf("expected unframed Type B echo inside FNA to stay 1 chunk, got %d", len(got))
 	} else {
 		e0, _ := ParseEnvelope(got[0])
-		e1, _ := ParseEnvelope(got[1])
-		if e0 == nil || e0.MessageType != "FNA" || e1 == nil || e1.MessageType != "FWB" {
-			t.Fatalf("unexpected split types: e0=%+v e1=%+v", e0, e1)
+		if e0 == nil || e0.MessageType != "FNA" {
+			t.Fatalf("unexpected message type: e0=%+v", e0)
 		}
 	}
 
