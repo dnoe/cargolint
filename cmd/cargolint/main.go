@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"runtime/debug"
 	"strings"
 	"time"
 
@@ -18,9 +19,23 @@ import (
 )
 
 var (
-	version = "0.1.9"
+	version = "dev"
 	commit  = "dev"
 )
+
+func resolvedVersion() string {
+	v := strings.TrimSpace(version)
+	if v != "" && v != "dev" {
+		return strings.TrimPrefix(v, "v")
+	}
+	if bi, ok := debug.ReadBuildInfo(); ok && bi.Main.Version != "" && bi.Main.Version != "(devel)" {
+		return strings.TrimPrefix(bi.Main.Version, "v")
+	}
+	if v != "" {
+		return v
+	}
+	return "dev"
+}
 
 const (
 	defaultAPIBase    = "https://api.cargohook.dev"
@@ -42,7 +57,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, client *http.
 
 	switch sub {
 	case "-v", "--version", "version":
-		fmt.Fprintf(stdout, "cargolint %s (%s)\n", version, commit)
+		fmt.Fprintf(stdout, "cargolint %s (%s)\n", resolvedVersion(), commit)
 		return 0
 	case "-h", "--help", "help":
 		printUsage(stdout)
@@ -513,7 +528,7 @@ func callCargoHookAPI(client *http.Client, targetURL, apiKey, contentType, spend
 	}
 	req.Header.Set("Authorization", "Bearer "+apiKey)
 	req.Header.Set("Content-Type", contentType)
-	req.Header.Set("User-Agent", "cargolint/"+version)
+	req.Header.Set("User-Agent", "cargolint/"+resolvedVersion())
 	if spendCap != "" {
 		req.Header.Set("X-Spend-Cap-USD", spendCap)
 	}
@@ -746,7 +761,7 @@ func handleMCPRequest(req rpcRequest, client *http.Client) rpcResponse {
 				},
 				"serverInfo": map[string]any{
 					"name":    "cargolint",
-					"version": version,
+					"version": resolvedVersion(),
 				},
 			},
 		}

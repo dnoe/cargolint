@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"runtime/debug"
 	"strings"
 	"time"
 
@@ -18,6 +19,20 @@ var (
 	version = "dev"
 	commit  = "none"
 )
+
+func resolvedVersion() string {
+	v := strings.TrimSpace(version)
+	if v != "" && v != "dev" {
+		return strings.TrimPrefix(v, "v")
+	}
+	if bi, ok := debug.ReadBuildInfo(); ok && bi.Main.Version != "" && bi.Main.Version != "(devel)" {
+		return strings.TrimPrefix(bi.Main.Version, "v")
+	}
+	if v != "" {
+		return v
+	}
+	return "dev"
+}
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, nil))
@@ -38,7 +53,7 @@ func run(args []string, stdout, stderr io.Writer, client *http.Client) int {
 		return 2
 	}
 	if *showVersion {
-		fmt.Fprintf(stdout, "cargoconform %s (%s)\n", version, commit)
+		fmt.Fprintf(stdout, "cargoconform %s (%s)\n", resolvedVersion(), commit)
 		return 0
 	}
 
