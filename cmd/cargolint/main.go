@@ -91,7 +91,7 @@ func printUsage(w io.Writer) {
 	fmt.Fprintln(w, `cargolint — Offline IATA Cargo-IMP / Type B linter, AWB & ICS2 checker, redactor & MCP server
 
 Usage:
-  cargolint check [--json] [file]               Verify Type B framing, Mod-7 AWB, ULD, int64 weight/charge & EU ICS2 readiness
+  cargolint check [--json] [file]               Verify Cargo-IMP/Type B or Cargo-XML (XFWB/XFHL/XFZB/XFSU), AWB Mod-7 & EU ICS2
   cargolint explain [--json] <code>             Explain airline prefix, FSU status/discrepancy, SHC, ULD, OCI or MVT delay code
   cargolint awb [--json] <awb>                  Validate 11-digit AWB Modulo-7 check digit or compute digit for 7-digit serial
   cargolint fmt [--wrap69] [-o out] [file]      Normalize CRLF/ETX and optionally wrap at 69 Type B chars
@@ -161,6 +161,44 @@ func cmdCheck(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		if err != nil {
 			fmt.Fprintf(stderr, "read error (%s): %v\n", path, err)
 			return 2
+		}
+		if cimp.IsCargoXML(raw) {
+			docs, err := cimp.SplitCargoXMLBounded(raw, cimp.MaxBatchMessages)
+			if err != nil {
+				anyFail = true
+				items = append(items, checkItem{File: path, Error: err.Error()})
+				continue
+			}
+			if len(docs) <= 1 && !*batch {
+				target := raw
+				if len(docs) == 1 {
+					target = docs[0]
+				}
+				rep, err := cimp.CheckCargoXML(target)
+				if err != nil {
+					anyFail = true
+					items = append(items, checkItem{File: path, Error: err.Error()})
+					continue
+				}
+				if !rep.OK {
+					anyFail = true
+				}
+				items = append(items, checkItem{File: path, Report: rep})
+				continue
+			}
+			for idx, doc := range docs {
+				rep, err := cimp.CheckCargoXML(doc)
+				if err != nil {
+					anyFail = true
+					items = append(items, checkItem{File: path, Index: idx + 1, Error: err.Error()})
+					continue
+				}
+				if !rep.OK {
+					anyFail = true
+				}
+				items = append(items, checkItem{File: path, Index: idx + 1, Report: rep})
+			}
+			continue
 		}
 		msgs, err := cimp.SplitMessagesBounded(raw, cimp.MaxBatchMessages)
 		if err != nil {
@@ -900,6 +938,45 @@ func executeMCPTool(name string, args map[string]any, client *http.Client) map[s
 	switch name {
 	case "cargolint_check":
 		raw := []byte(str("payload"))
+		if cimp.IsCargoXML(raw) {
+			docs, err := cimp.SplitCargoXMLBounded(raw, cimp.MaxBatchMessages)
+			if err != nil {
+				return mcpTextResult("error: "+err.Error(), true)
+			}
+			if len(docs) <= 1 {
+				target := raw
+				if len(docs) == 1 {
+					target = docs[0]
+				}
+				rep, err := cimp.CheckCargoXML(target)
+				if err != nil {
+					return mcpTextResult("error: "+err.Error(), true)
+				}
+				b, _ := json.MarshalIndent(rep, "", "  ")
+				return mcpTextResult(string(b), !rep.OK)
+			}
+			type checkItem struct {
+				Index  int               `json:"index"`
+				Report *cimp.CheckReport `json:"report,omitempty"`
+				Error  string            `json:"error,omitempty"`
+			}
+			results := make([]checkItem, 0, len(docs))
+			allOK := true
+			for idx, doc := range docs {
+				rep, err := cimp.CheckCargoXML(doc)
+				if err != nil {
+					allOK = false
+					results = append(results, checkItem{Index: idx + 1, Error: err.Error()})
+					continue
+				}
+				if !rep.OK {
+					allOK = false
+				}
+				results = append(results, checkItem{Index: idx + 1, Report: rep})
+			}
+			b, _ := json.MarshalIndent(map[string]any{"ok": allOK, "results": results}, "", "  ")
+			return mcpTextResult(string(b), !allOK)
+		}
 		msgs, err := cimp.SplitMessagesBounded(raw, cimp.MaxBatchMessages)
 		if err != nil {
 			return mcpTextResult("error: "+err.Error(), true)
