@@ -151,4 +151,11 @@ func TestSplitCargoXMLBounded(t *testing.T) {
 	if _, err := SplitCargoXMLBounded([]byte(xxeBatch), 10); !errors.Is(err, ErrXMLBombRejected) {
 		t.Fatalf("expected ErrXMLBombRejected in batch, got %v", err)
 	}
+
+	// Dense XML batch with maxDocs=250 must still abort once total tokens exceed maxCargoXMLTokens*4 (262,144).
+	const elems = 132000 // 2 tokens each (StartElement + EndElement) > 262,144 tokens
+	dense := "<Waybill>" + strings.Repeat("<a/>", elems) + "</Waybill>"
+	if _, err := SplitCargoXMLBounded([]byte(dense), 250); !errors.Is(err, ErrXMLComplexityExceeded) {
+		t.Fatalf("expected ErrXMLComplexityExceeded for dense batch with maxDocs=250, got %v", err)
+	}
 }

@@ -125,7 +125,11 @@ func SplitCargoXMLBounded(raw []byte, maxDocs int) ([][]byte, error) {
 			return nil, fmt.Errorf("invalid Cargo-XML: %w", err)
 		}
 		tokens++
-		if tokens > maxCargoXMLTokens*maxDocs && tokens > maxCargoXMLTokens*4 {
+		maxTotalTokens := maxCargoXMLTokens * 4
+		if maxDocs < 4 {
+			maxTotalTokens = maxCargoXMLTokens * maxDocs
+		}
+		if tokens > maxTotalTokens {
 			return nil, ErrXMLComplexityExceeded
 		}
 		switch t := tok.(type) {
